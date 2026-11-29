@@ -101,7 +101,8 @@ fn verify(root: &Path) -> Result<()> {
             "warnings",
         ],
         &["test", "--workspace", "--locked"],
-        &["build", "--workspace", "--locked"],
+        // Windows keeps the running xtask executable open. Cargo has already built it.
+        &["build", "--workspace", "--locked", "--exclude", "xtask"],
     ] {
         command(Command::new(&cargo).current_dir(root).args(args))?;
     }

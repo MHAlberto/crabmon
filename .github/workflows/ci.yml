@@ -21,7 +21,7 @@ jobs:
         with:
           persist-credentials: false
       - run: cargo run --locked -p xtask -- verify
-      - run: cargo build --release --locked -p crabmon-desktop --target x86_64-pc-windows-msvc
+      - run: cargo build --release --locked -p crabmon-desktop -p crabmon-updater --target x86_64-pc-windows-msvc
       - name: Validate version and Windows resources
         shell: pwsh
         run: |
