@@ -101,7 +101,12 @@ pub(super) struct PreferenceChange {
     pub remap: Option<Remap>,
 }
 
-pub(super) fn show(ui: &mut Ui, settings: &mut Settings, tab: &mut Tab) -> PreferenceChange {
+pub(super) fn show(
+    ui: &mut Ui,
+    settings: &mut Settings,
+    tab: &mut Tab,
+    installer_available: bool,
+) -> PreferenceChange {
     let mut change = PreferenceChange {
         changed: false,
         remap: None,
@@ -117,7 +122,7 @@ pub(super) fn show(ui: &mut Ui, settings: &mut Settings, tab: &mut Tab) -> Prefe
         .id_salt("settings-page")
         .max_height(height)
         .show(ui, |ui| match tab {
-            Tab::General => change.changed |= general(ui, settings),
+            Tab::General => change.changed |= general(ui, settings, installer_available),
             Tab::Game => {
                 for control in CONTROLS {
                     let label = control.binding(settings).label();
@@ -149,7 +154,7 @@ pub(super) fn show(ui: &mut Ui, settings: &mut Settings, tab: &mut Tab) -> Prefe
     change
 }
 
-fn general(ui: &mut Ui, settings: &mut Settings) -> bool {
+fn general(ui: &mut Ui, settings: &mut Settings, installer_available: bool) -> bool {
     let mut changed = false;
     ui.label(RichText::new("Apariencia").strong());
     ui.horizontal(|ui| {
@@ -222,12 +227,27 @@ fn general(ui: &mut Ui, settings: &mut Settings) -> bool {
     });
     ui.separator();
     ui.label(RichText::new("Actualizaciones").strong());
-    changed |= ui
+    if ui
         .checkbox(
             &mut settings.automatic_update_check,
             "Consultar automáticamente en GitHub",
         )
-        .changed();
+        .changed()
+    {
+        settings.automatic_update_download &= settings.automatic_update_check;
+        changed = true;
+    }
+    if installer_available {
+        changed |= ui
+            .add_enabled(
+                settings.automatic_update_check,
+                egui::Checkbox::new(
+                    &mut settings.automatic_update_download,
+                    "Descargar e instalar al cerrar CrabMon",
+                ),
+            )
+            .changed();
+    }
     changed
 }
 

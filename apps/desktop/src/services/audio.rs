@@ -28,7 +28,7 @@ impl Audio {
             .default_output_device()
             .ok_or("No se encontró una salida de audio.")?;
         let output = device.default_output_config().map_err(|e| e.to_string())?;
-        let config: StreamConfig = output.clone().into();
+        let config: StreamConfig = output.into();
         let max_pending = (config.sample_rate as usize / 12).max(64);
         let (tx, rx) = RingBuffer::new(max_pending);
         let paused = Arc::new(AtomicBool::new(true));

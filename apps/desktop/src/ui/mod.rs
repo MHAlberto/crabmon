@@ -6,7 +6,7 @@ mod player;
 mod preferences;
 
 use crate::Startup;
-use crate::services::{Request, Services, Settings, Snapshot, Theme};
+use crate::services::{Request, Services, Settings, Snapshot, Theme, UpdateProgress};
 use commands::{CONTROLS, Chord, Command, GameKey, SPECS, spec};
 use crabmon_emulation::Input;
 use dialogs::Dialog;
@@ -42,6 +42,7 @@ enum Overlay {
 struct Capture {
     path: PathBuf,
     require_frame: bool,
+    first_game_frame: Option<Instant>,
     wait_frames: u8,
     requested: bool,
     saved: Option<Receiver<Result<(), String>>>,
@@ -71,6 +72,7 @@ pub struct Desktop {
     startup_zen: bool,
     capture: Option<Capture>,
     shutdown_done: bool,
+    update_install_attempted: bool,
 }
 
 impl Desktop {
@@ -99,6 +101,7 @@ impl Desktop {
             startup_zen: false,
             capture: None,
             shutdown_done: false,
+            update_install_attempted: false,
         }
     }
 
@@ -114,6 +117,7 @@ impl Desktop {
             self.capture = Some(Capture {
                 path,
                 require_frame: startup.capture_frame,
+                first_game_frame: None,
                 wait_frames: 2,
                 requested: false,
                 saved: None,
@@ -205,7 +209,10 @@ impl Desktop {
         let now = Instant::now();
         self.notices.retain(|(_, end)| *end > now);
         let viewport_focused = ctx.input(|input| input.focused);
-        let focused = viewport_focused && self.dialog.is_none() && !self.library_visible;
+        let focused = viewport_focused
+            && self.dialog.is_none()
+            && self.overlay.is_none()
+            && !self.library_visible;
         if self.focused != Some(focused) {
             self.focused = Some(focused);
             self.send(Request::Focus(focused));
@@ -333,6 +340,15 @@ impl Desktop {
         if self.shutdown_done {
             return;
         }
+        if self.settings.automatic_update_check
+            && self.settings.automatic_update_download
+            && !self.update_install_attempted
+            && !self.services.is_shutdown()
+            && self.services.snapshot().update_progress == UpdateProgress::Ready
+        {
+            self.install_update(ctx);
+            return;
+        }
         self.clear_keys();
         self.remember_window(ctx);
         match self.services.shutdown() {
@@ -342,6 +358,7 @@ impl Desktop {
     }
 
     fn install_update(&mut self, ctx: &Context) {
+        self.update_install_attempted = true;
         self.clear_keys();
         self.remember_window(ctx);
         match self.services.install_update() {
@@ -515,13 +532,21 @@ impl Desktop {
                 });
             }
         } else if !busy && (!capture.require_frame || self.player.screen_count() > 0) {
-            if capture.wait_frames == 0 {
-                ctx.send_viewport_cmd(ViewportCommand::Screenshot(egui::UserData::new(
-                    "CrabMon UI capture",
-                )));
-                capture.requested = true;
-            } else {
-                capture.wait_frames -= 1;
+            let ready = !capture.require_frame
+                || capture
+                    .first_game_frame
+                    .get_or_insert_with(Instant::now)
+                    .elapsed()
+                    >= Duration::from_millis(800);
+            if ready {
+                if capture.wait_frames == 0 {
+                    ctx.send_viewport_cmd(ViewportCommand::Screenshot(egui::UserData::new(
+                        "CrabMon UI capture",
+                    )));
+                    capture.requested = true;
+                } else {
+                    capture.wait_frames -= 1;
+                }
             }
         }
         if capture.started.elapsed() > Duration::from_secs(15) {

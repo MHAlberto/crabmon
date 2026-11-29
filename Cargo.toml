@@ -13,5 +13,4 @@ license = "Apache-2.0"
 unsafe_code = "deny"
 
 [profile.release]
-lto = "thin"
 strip = "debuginfo"

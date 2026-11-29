@@ -93,7 +93,13 @@ impl Desktop {
                     self.show_remap(ui, remap);
                 } else {
                     let mut settings = self.settings.clone();
-                    let result = preferences::show(ui, &mut settings, &mut self.preferences_tab);
+                    let installer_available = snap.update_progress != UpdateProgress::Unavailable;
+                    let result = preferences::show(
+                        ui,
+                        &mut settings,
+                        &mut self.preferences_tab,
+                        installer_available,
+                    );
                     if result.changed {
                         self.apply_settings(ui.ctx(), settings);
                     }
