@@ -1,0 +1,26 @@
+[package]
+name = "crabmon-updater"
+edition.workspace = true
+version.workspace = true
+license.workspace = true
+rust-version.workspace = true
+
+[[bin]]
+name = "CrabMonUpdater"
+path = "src/main.rs"
+
+[target.'cfg(windows)'.dependencies]
+crabmon-update = { path = "../../crates/update", version = "=0.1.0" }
+windows-sys = { version = "=0.61.2", features = [
+  "Win32_Foundation",
+  "Win32_Storage_FileSystem",
+  "Win32_System_SystemInformation",
+  "Win32_System_Threading",
+  "Win32_UI_WindowsAndMessaging",
+] }
+
+[target.'cfg(windows)'.dev-dependencies]
+tempfile = "=3.27.0"
+
+[lints]
+workspace = true
