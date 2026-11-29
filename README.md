@@ -4,6 +4,8 @@
 
 CrabMon es un emulador nativo para Windows x86-64 con una biblioteca local para Game Boy, Game Boy Color y Game Boy Advance. Carga tus propios cartuchos, guarda el progreso del juego y usa el modo Zen para que la pantalla se quede con el juego. Funciona sin cuenta y sin conexión.
 
+[Sitio de CrabMon](https://mhalberto.github.io/crabmon/) · [Descargas](https://mhalberto.github.io/crabmon/descargas/) · [Historial de versiones](https://mhalberto.github.io/crabmon/versiones/) · [Hoja de ruta a 1.0.0](https://mhalberto.github.io/crabmon/hoja-de-ruta/)
+
 ![Biblioteca de CrabMon en Windows con los cartuchos sintéticos de prueba](website/assets/biblioteca.png)
 
 ## Empezar

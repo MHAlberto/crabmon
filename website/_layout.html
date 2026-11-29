@@ -1,0 +1,31 @@
+<!doctype html>
+<html lang="es">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="description" content="{{description}}">
+  <title>{{title}} · CrabMon</title>
+  <link rel="icon" href="{{root}}assets/crabmon.png" type="image/png">
+  <link rel="stylesheet" href="{{root}}assets/site.css">
+</head>
+<body>
+  <a class="skip-link" href="#contenido">Saltar al contenido</a>
+  <header class="shell top">
+    <a class="wordmark" href="{{home}}" aria-label="CrabMon, inicio"><img src="{{root}}assets/crabmon.png" width="38" height="38" alt="">CrabMon</a>
+    <nav aria-label="Principal">
+      {{navigation}}
+    </nav>
+  </header>
+  <main id="contenido" tabindex="-1">
+{{content}}
+  </main>
+  <footer class="shell footer">
+    <div class="footer-links">
+      <a href="https://github.com/{{repository}}">Código fuente en GitHub</a>
+      <a id="seguridad" href="{{root}}seguridad/">Seguridad</a>
+      <a id="privacidad" href="{{root}}seguridad/#datos-locales">Privacidad</a>
+    </div>
+    <p>CrabMon es independiente y carece de afiliación con Nintendo, Game Freak y The Pokémon Company.</p>
+  </footer>
+</body>
+</html>

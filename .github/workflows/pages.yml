@@ -28,17 +28,22 @@ jobs:
           ref: ${{ github.event.repository.default_branch }}
           persist-credentials: false
       - uses: actions/configure-pages@983d7736d9b0ae728b81ab479565c72886d7745b # v5
-      - name: Read latest published stable release
+      - name: Read the stable release and published version history
         shell: pwsh
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           $headers = @{Authorization="Bearer $env:GH_TOKEN"; Accept='application/vnd.github+json'}
-          $uri = "$env:GITHUB_API_URL/repos/$env:GITHUB_REPOSITORY/releases/latest"
-          $response = Invoke-WebRequest $uri -Headers $headers -SkipHttpErrorCheck
-          if ($response.StatusCode -eq 404) { Set-Content -LiteralPath release.json -Value 'null' -Encoding utf8NoBOM }
-          elseif ($response.StatusCode -eq 200) { Set-Content -LiteralPath release.json -Value $response.Content -Encoding utf8NoBOM }
+          $base = "$env:GITHUB_API_URL/repos/$env:GITHUB_REPOSITORY/releases"
+          $response = Invoke-WebRequest "$base/latest" -Headers $headers -SkipHttpErrorCheck
+          if ($response.StatusCode -eq 404) { $latest = $null }
+          elseif ($response.StatusCode -eq 200) { $latest = ConvertFrom-Json -InputObject $response.Content }
           else { throw "GitHub Releases returned HTTP $($response.StatusCode)." }
+          $publications = Invoke-RestMethod "${base}?per_page=100" -Headers $headers
+          $history = @($publications | Where-Object { -not $_.draft } |
+            Select-Object tag_name, draft, prerelease, published_at)
+          @{ latest = $latest; history = $history } | ConvertTo-Json -Depth 16 |
+            Set-Content -LiteralPath release.json -Encoding utf8NoBOM
       - run: cargo run --locked -p xtask -- pages "$GITHUB_REPOSITORY" release.json _site
       - uses: actions/upload-pages-artifact@7b1f4a764d45c48632c6b24a0339c27f5614fb0b # v4
         with:

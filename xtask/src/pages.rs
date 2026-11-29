@@ -1,5 +1,5 @@
 use std::{
-    collections::BTreeSet,
+    collections::{BTreeMap, BTreeSet},
     fs, io,
     path::{Path, PathBuf},
 };
@@ -12,16 +12,86 @@ use crate::{
     packages::{installer_name, portable_name},
 };
 
-const STATUS: &str = r#"<p id="downloads-status">No hay una versión publicada.</p>"#;
-const PROJECT_SOURCE: &str = r#"<span id="project-source">Código fuente en GitHub</span>"#;
+const STATUS: &str = r#"<p id="downloads-status">Todavía no hay una versión estable disponible para descargar en GitHub.</p>"#;
+const HISTORY: &str =
+    r#"<p id="release-history">Todavía no hay versiones publicadas en GitHub Releases.</p>"#;
+
+struct Page {
+    directory: &'static str,
+    title: &'static str,
+    description: &'static str,
+    navigation: Option<&'static str>,
+}
+
+const PAGES: &[Page] = &[
+    Page {
+        directory: "",
+        title: "Open. Play. Nothing else.",
+        description: "CrabMon es un emulador nativo para Windows con biblioteca local y modo Zen.",
+        navigation: None,
+    },
+    Page {
+        directory: "descargas",
+        title: "Descargas",
+        description: "Consulta la disponibilidad y los paquetes oficiales de CrabMon para Windows x64.",
+        navigation: Some("Descargas"),
+    },
+    Page {
+        directory: "guia",
+        title: "Guía de uso",
+        description: "Aprende a importar cartuchos, usar el modo Zen y controlar CrabMon con el teclado.",
+        navigation: Some("Guía"),
+    },
+    Page {
+        directory: "compatibilidad",
+        title: "Compatibilidad",
+        description: "Conoce los sistemas probados con CrabMon y las verificaciones pendientes.",
+        navigation: Some("Compatibilidad"),
+    },
+    Page {
+        directory: "versiones",
+        title: "Historial de versiones",
+        description: "Consulta las publicaciones oficiales y los cambios de CrabMon.",
+        navigation: Some("Versiones"),
+    },
+    Page {
+        directory: "hoja-de-ruta",
+        title: "Hoja de ruta",
+        description: "Sigue los hitos de CrabMon hasta la versión 1.0.0.",
+        navigation: Some("Hoja de ruta"),
+    },
+    Page {
+        directory: "seguridad",
+        title: "Seguridad y privacidad",
+        description: "Conoce cómo CrabMon verifica sus paquetes y protege tus datos locales.",
+        navigation: None,
+    },
+];
+
+#[derive(Deserialize)]
+#[serde(untagged)]
+enum ReleaseInput {
+    Snapshot {
+        latest: Option<Release>,
+        history: Vec<Publication>,
+    },
+    Latest(Option<Release>),
+}
 
 #[derive(Deserialize)]
 struct Release {
+    #[serde(flatten)]
+    publication: Publication,
+    body: Option<String>,
+    assets: Vec<Asset>,
+}
+
+#[derive(Deserialize)]
+struct Publication {
     tag_name: String,
     draft: bool,
     prerelease: bool,
-    body: Option<String>,
-    assets: Vec<Asset>,
+    published_at: Option<String>,
 }
 
 #[derive(Deserialize)]
@@ -34,12 +104,19 @@ struct Asset {
 
 pub(crate) fn build(root: &Path, repository: &str, release: &Path, output: &Path) -> Result<()> {
     check_repository(repository)?;
-    let release = serde_json::from_slice::<Option<Release>>(&fs::read(release)?)?;
+    let (latest, history) = match serde_json::from_slice(&fs::read(release)?)? {
+        ReleaseInput::Snapshot { latest, history } => (latest, history),
+        ReleaseInput::Latest(latest) => (latest, Vec::new()),
+    };
+    let release_history = history
+        .iter()
+        .chain(latest.as_ref().map(|release| &release.publication));
+    let history = publication_history(repository, release_history);
+    let status = latest
+        .map(|release| download_links(repository, release))
+        .transpose()?;
     let site = root.join("website");
-    let index = fs::read_to_string(site.join("index.html"))?;
-    if index.matches(STATUS).count() != 1 || index.matches(PROJECT_SOURCE).count() != 1 {
-        return Err("Expected one downloads and one source marker in website/index.html".into());
-    }
+    let layout = fs::read_to_string(site.join("_layout.html"))?;
     if output.exists() {
         return Err(format!(
             "Website output must be a new directory: {}",
@@ -47,38 +124,139 @@ pub(crate) fn build(root: &Path, repository: &str, release: &Path, output: &Path
         )
         .into());
     }
-    copy_site(&site, output)?;
-    let out = index.replace(PROJECT_SOURCE, &format!(
-        r#"<a id="project-source" href="https://github.com/{repository}">Código fuente en GitHub</a>"#,
-    ));
-    let out = if let Some(release) = release {
-        out.replace(STATUS, &download_links(repository, release)?)
-    } else {
-        out
-    };
-    fs::write(output.join("index.html"), out)?;
     let assets = output.join("assets");
-    fs::create_dir_all(&assets)?;
+    copy_site(&site.join("assets"), &assets)?;
+    fs::copy(site.join(".nojekyll"), output.join(".nojekyll"))?;
     fs::copy(
         root.join("assets/branding/crabmon.png"),
         assets.join("crabmon.png"),
     )?;
+    for page in PAGES {
+        let relative = Path::new(page.directory).join("index.html");
+        let mut content =
+            fs::read_to_string(site.join(&relative))?.replace("{{repository}}", repository);
+        match page.directory {
+            "descargas" => {
+                content = fill_marker(&content, STATUS, status.as_deref().unwrap_or(STATUS))?;
+            }
+            "versiones" => {
+                content = fill_marker(&content, HISTORY, history.as_deref().unwrap_or(HISTORY))?;
+            }
+            _ => {}
+        }
+        let root_path = if page.directory.is_empty() { "" } else { "../" };
+        let home = if root_path.is_empty() {
+            "./"
+        } else {
+            root_path
+        };
+        let rendered = layout
+            .replace("{{title}}", page.title)
+            .replace("{{description}}", page.description)
+            .replace("{{root}}", root_path)
+            .replace("{{home}}", home)
+            .replace("{{navigation}}", &navigation(page, root_path))
+            .replace("{{repository}}", repository)
+            .replace("{{content}}", &content);
+        fs::create_dir_all(output.join(page.directory))?;
+        fs::write(output.join(relative), rendered)?;
+    }
     check_links(output, output)?;
     Ok(())
 }
 
+fn fill_marker(content: &str, marker: &str, replacement: &str) -> Result<String> {
+    if content.matches(marker).count() != 1 {
+        return Err(format!("Expected exactly one website marker: {marker}").into());
+    }
+    Ok(content.replace(marker, replacement))
+}
+
+fn navigation(current: &Page, root: &str) -> String {
+    PAGES
+        .iter()
+        .filter_map(|page| {
+            let label = page.navigation?;
+            let active = if current.directory == page.directory {
+                r#" aria-current="page""#
+            } else {
+                ""
+            };
+            Some(format!(
+                r#"<a href="{root}{}/"{active}>{label}</a>"#,
+                page.directory
+            ))
+        })
+        .collect::<Vec<_>>()
+        .join("\n      ")
+}
+
+fn publication_history<'a>(
+    repository: &str,
+    releases: impl IntoIterator<Item = &'a Publication>,
+) -> Option<String> {
+    let mut published = BTreeMap::new();
+    for release in releases {
+        let Some(version) = release
+            .tag_name
+            .strip_prefix('v')
+            .and_then(|tag| Version::parse(tag).ok())
+        else {
+            continue;
+        };
+        if release.draft || release.tag_name != format!("v{version}") {
+            continue;
+        }
+        published.entry(version).or_insert(release);
+    }
+    if published.is_empty() {
+        return None;
+    }
+    let mut items = String::new();
+    for (version, release) in published.into_iter().rev() {
+        let kind = if release.prerelease || !version.pre.is_empty() {
+            "Versión previa"
+        } else {
+            "Versión estable"
+        };
+        let date = release
+            .published_at
+            .as_deref()
+            .and_then(|stamp| stamp.get(..10))
+            .filter(|date| {
+                date.bytes().enumerate().all(|(i, byte)| match i {
+                    4 | 7 => byte == b'-',
+                    _ => byte.is_ascii_digit(),
+                })
+            })
+            .map(|date| format!(r#" · <time datetime="{date}">{date}</time>"#))
+            .unwrap_or_default();
+        items.push_str(&format!(
+            r#"<li><span class="version-number">{version}</span><div><h3><a href="https://github.com/{repository}/releases/tag/v{version}">{kind}</a></h3><p>GitHub Releases{date}</p></div></li>"#,
+        ));
+    }
+    Some(format!(
+        r#"<ol id="release-history" class="timeline">{items}</ol>"#
+    ))
+}
+
 fn download_links(repository: &str, release: Release) -> Result<String> {
+    let publication = release.publication;
     let version = Version::parse(
-        release
+        publication
             .tag_name
             .strip_prefix('v')
             .ok_or("Invalid release tag")?,
     )?;
-    if release.draft || release.prerelease || !version.pre.is_empty() || !version.build.is_empty() {
+    if publication.draft
+        || publication.prerelease
+        || !version.pre.is_empty()
+        || !version.build.is_empty()
+    {
         return Err("Pages only accepts a published stable release".into());
     }
     let tag = format!("v{version}");
-    if release.tag_name != tag {
+    if publication.tag_name != tag {
         return Err("Release tag is not canonical".into());
     }
     let installer = installer_name(&version.to_string());
@@ -108,10 +286,10 @@ fn download_links(repository: &str, release: Release) -> Result<String> {
     Ok(format!(
         r#"<div id="downloads-status">
         <p>Versión {version} para Windows x64.</p>
-        <p><a href="https://github.com/{repository}/releases/download/{tag}/{installer}">Descargar para Windows</a>
-        <a href="https://github.com/{repository}/releases/download/{tag}/{portable}">Versión portátil</a></p>
-        <p><a href="https://github.com/{repository}/releases/tag/{tag}">Notas de la versión y archivos de verificación</a></p>
-        <details><summary>Notas de la versión</summary><pre>{notes}</pre></details>
+        <div class="download-buttons"><a class="button" href="https://github.com/{repository}/releases/download/{tag}/{installer}">Descargar instalador</a>
+        <a class="button button-outline" href="https://github.com/{repository}/releases/download/{tag}/{portable}">Descargar ZIP portable</a></div>
+        <p><a href="https://github.com/{repository}/releases/download/{tag}/SHA256SUMS.txt">Sumas SHA-256</a> · <a href="https://github.com/{repository}/releases/tag/{tag}">Ver publicación en GitHub</a></p>
+        <details><summary>Notas de la versión</summary><pre class="release-notes">{notes}</pre></details>
         </div>"#,
     ))
 }
@@ -207,4 +385,100 @@ fn check_links(root: &Path, current: &Path) -> Result<()> {
         }
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::{Value, json};
+
+    const REPOSITORY: &str = "test-owner/crabmon";
+
+    fn preview(input: &Value) -> Result<tempfile::TempDir> {
+        let preview = tempfile::tempdir()?;
+        let data = preview.path().join("releases.json");
+        fs::write(&data, serde_json::to_vec(input)?)?;
+        let root = Path::new(env!("CARGO_MANIFEST_DIR")).parent().unwrap();
+        build(root, REPOSITORY, &data, &preview.path().join("site"))?;
+        Ok(preview)
+    }
+
+    #[test]
+    fn builds_all_routes_without_a_publication() {
+        let preview = preview(&json!({ "latest": null, "history": [] })).unwrap();
+        let site = preview.path().join("site");
+        for page in PAGES {
+            let html = fs::read_to_string(site.join(page.directory).join("index.html")).unwrap();
+            assert!(html.contains("<!doctype html>"));
+            assert!(!html.contains("{{"));
+        }
+        assert!(!site.join("_layout.html").exists());
+        let downloads = fs::read_to_string(site.join("descargas/index.html")).unwrap();
+        assert!(downloads.contains(STATUS));
+        assert!(downloads.contains(r#"href="../descargas/" aria-current="page""#));
+        assert!(!downloads.contains("/releases/download/"));
+        let versions = fs::read_to_string(site.join("versiones/index.html")).unwrap();
+        assert!(versions.contains(HISTORY));
+        let roadmap = fs::read_to_string(site.join("hoja-de-ruta/index.html")).unwrap();
+        assert!(roadmap.contains(r#"id="version-1""#));
+    }
+
+    #[test]
+    fn lists_publications_and_only_links_verified_downloads() {
+        let tag = "v0.2.0";
+        let names = [
+            installer_name("0.2.0"),
+            portable_name("0.2.0"),
+            "CrabMon.exe".into(),
+            "SHA256SUMS.txt".into(),
+            "THIRD_PARTY_NOTICES.txt".into(),
+            "SBOM.spdx.json".into(),
+        ];
+        let assets: Vec<_> = names
+            .iter()
+            .map(|name| {
+                json!({
+                    "name": name,
+                    "state": "uploaded",
+                    "size": 123,
+                    "browser_download_url": format!("https://github.com/{REPOSITORY}/releases/download/{tag}/{name}"),
+                })
+            })
+            .collect();
+        let mut input = json!({
+            "latest": {
+                "tag_name": tag,
+                "draft": false,
+                "prerelease": false,
+                "body": "<script>note</script>",
+                "assets": assets,
+            },
+            "history": [
+                {"tag_name": "v1.0.0", "draft": true, "prerelease": false},
+                {"tag_name": "v0.1.0", "draft": false, "prerelease": false, "published_at": "2026-01-02T03:04:05Z"},
+                {"tag_name": "v0.3.0-beta.1", "draft": false, "prerelease": true},
+                {"tag_name": tag, "draft": false, "prerelease": false},
+            ],
+        });
+
+        let site = preview(&input).unwrap();
+        let versions = fs::read_to_string(site.path().join("site/versiones/index.html")).unwrap();
+        assert!(versions.contains("Versión previa"));
+        assert!(versions.contains(r#"<time datetime="2026-01-02">2026-01-02</time>"#));
+        assert!(!versions.contains("/tag/v1.0.0"));
+        assert_eq!(versions.matches("/tag/v0.2.0").count(), 1);
+        assert!(versions.find("/tag/v0.2.0").unwrap() < versions.find("/tag/v0.1.0").unwrap());
+        let downloads = fs::read_to_string(site.path().join("site/descargas/index.html")).unwrap();
+        assert!(downloads.contains("/releases/download/v0.2.0/CrabMon-Setup-0.2.0-win-x64.exe"));
+        assert!(!downloads.contains("/releases/download/v0.3.0-beta.1/"));
+        assert!(downloads.contains("&lt;script&gt;note&lt;/script&gt;"));
+
+        input["latest"]["assets"][0]["browser_download_url"] = json!("https://example.com/bad.exe");
+        let error = preview(&input).unwrap_err();
+        assert!(
+            error
+                .to_string()
+                .contains("missing validated Windows assets")
+        );
+    }
 }

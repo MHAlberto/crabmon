@@ -1,28 +1,8 @@
-<!doctype html>
-<html lang="es">
-<head>
-  <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta name="description" content="CrabMon es un emulador nativo para Windows con biblioteca local y modo Zen.">
-  <title>CrabMon · Open. Play. Nothing else.</title>
-  <link rel="icon" href="assets/crabmon.png" type="image/png">
-  <link rel="stylesheet" href="assets/site.css">
-</head>
-<body>
-  <header class="shell top">
-    <a class="wordmark" href="#inicio"><img src="assets/crabmon.png" width="38" height="38" alt="">CrabMon</a>
-    <nav aria-label="Principal">
-      <a href="#descargas">Descargas</a>
-      <a href="#documentacion">Documentación</a>
-      <a href="#compatibilidad">Compatibilidad</a>
-    </nav>
-  </header>
-  <main id="inicio">
-    <section class="shell intro">
+    <section class="shell intro" id="inicio">
       <div>
         <h1>Open. Play.<br>Nothing else.</h1>
         <p>Una biblioteca local para tus cartuchos de Game Boy, Game Boy Color y Game Boy Advance.</p>
-        <a class="button" href="#descargas">Descargar para Windows</a>
+        <a class="button" id="descargas" href="descargas/">Ver descargas</a>
       </div>
       <div class="systems" aria-label="Sistemas">
         <span>Game Boy</span><span>Game Boy Color</span><span>Game Boy Advance</span>
@@ -32,51 +12,9 @@
       <img src="assets/reproductor.png" alt="Reproductor real de CrabMon en Windows ejecutando un cartucho sintético de Game Boy Advance" width="1120" height="740">
       <figcaption>El reproductor de CrabMon ejecutando su cartucho sintético de Game Boy Advance.</figcaption>
     </figure>
-    <section class="shell section" id="descargas">
-      <h2>Descargas</h2>
-      <p id="downloads-status">No hay una versión publicada.</p>
-      <p>Windows x86-64. El instalador es por usuario. El ZIP portable guarda sus datos junto al ejecutable.</p>
-    </section>
-    <section class="shell section" id="documentacion">
-      <h2>Documentación</h2>
-      <p>Abre tus propios archivos <code>.gb</code>, <code>.gbc</code> y <code>.gba</code>. Puedes arrastrar varios archivos a la biblioteca, añadir tus portadas y continuar la última sesión.</p>
-      <figure class="capture">
-        <img src="assets/biblioteca.png" alt="Biblioteca real de CrabMon con tres cartuchos sintéticos de prueba" width="1120" height="740" loading="lazy">
-      </figure>
-      <p>En modo Zen, el juego ocupa la ventana sin controles visibles. Pulsa <kbd>F10</kbd> para recuperar la interfaz.</p>
-      <figure class="capture zen">
-        <img src="assets/zen.png" alt="Modo Zen con una ROM de prueba de Game Boy dibujando un cangrejo y el nombre CrabMon" width="1136" height="779" loading="lazy">
-      </figure>
-      <h3>Atajos</h3>
-      <dl class="shortcuts">
-        <div><dt>Abrir ROM</dt><dd><kbd>Ctrl</kbd> <kbd>O</kbd></dd></div>
-        <div><dt>Biblioteca</dt><dd><kbd>Ctrl</kbd> <kbd>L</kbd></dd></div>
-        <div><dt>Paleta de comandos</dt><dd><kbd>Ctrl</kbd> <kbd>Shift</kbd> <kbd>P</kbd></dd></div>
-        <div><dt>Todos los comandos</dt><dd><kbd>F1</kbd></dd></div>
-        <div><dt>Guardar y cargar estado</dt><dd><kbd>F5</kbd> <kbd>F8</kbd></dd></div>
-        <div><dt>Zen y pantalla completa</dt><dd><kbd>F10</kbd> <kbd>F11</kbd></dd></div>
-      </dl>
-    </section>
-    <section class="shell section" id="compatibilidad">
-      <h2>Compatibilidad</h2>
-      <p>GB, GBC y GBA se probaron con cartuchos sintéticos de CrabMon. La compatibilidad de los juegos comerciales y el reloj de cartuchos GBA quedan pendientes de validación y soporte, respectivamente.</p>
-    </section>
-    <section class="shell section" id="changelog">
-      <h2>Notas de versión</h2>
-      <p>La primera versión está en preparación. Consulta los resultados de verificación en el repositorio del proyecto.</p>
-    </section>
-    <section class="shell section" id="seguridad">
-      <h2>Seguridad</h2>
-      <p>Descarga los paquetes oficiales desde GitHub Releases. El instalador se ejecuta con los permisos normales del usuario. La verificación de actualizaciones usa Ed25519 cuando la compilación incluye una clave pública configurada.</p>
-    </section>
-    <section class="shell section" id="privacidad">
-      <h2>Privacidad</h2>
-      <p>CrabMon guarda tu biblioteca, configuración y partidas en tu equipo. La aplicación carece de telemetría y de cuentas. La consulta de actualizaciones contacta a GitHub cuando la solicitas o activas la búsqueda automática.</p>
-    </section>
-  </main>
-  <footer class="shell footer">
-    <span id="project-source">Código fuente en GitHub</span>
-    <p>CrabMon es independiente y carece de afiliación con Nintendo, Game Freak y The Pokémon Company.</p>
-  </footer>
-</body>
-</html>
+    <ul class="shell home-links" aria-label="Explorar el sitio">
+      <li id="documentacion"><a href="guia/">Guía de uso</a><p>Importación, guardados y atajos.</p></li>
+      <li id="compatibilidad"><a href="compatibilidad/">Compatibilidad</a><p>Sistemas y pruebas disponibles.</p></li>
+      <li id="changelog"><a href="versiones/">Historial de versiones</a><p>Cambios y publicaciones oficiales.</p></li>
+      <li><a href="hoja-de-ruta/">Hoja de ruta</a><p>Hitos hasta la versión 1.0.0.</p></li>
+    </ul>
