@@ -24,3 +24,5 @@ Una ejecución de cada modo, Windows 10 Pro 19045.6466, i5-9400, compilación re
 | Reproductor GBA, ROM sintética | 50 ms | 1 731 ms | 266.76 MiB |
 
 Se registró la aparición de un HWND y el pico total de `PeakWorkingSet64`. Quedan pendientes la primera pintura visible, el arranque frío y caliente con muestras repetidas, memoria privada y gráfica, latencia de entrada y rendimiento con ROMs comerciales. La medición no permite declarar alcanzados los objetivos de arranque o RAM.
+
+Usa `pwsh -File tests/smoke/desktop.ps1` desde la raíz para repetir la prueba con tu compilación. El script crea su propio perfil portable, ejecuta los tres cartuchos originales y muestra las rutas de las capturas. La ruta de medición actual espera después del primer fotograma para permitir el dibujo completo del cartucho.
