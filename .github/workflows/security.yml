@@ -57,5 +57,7 @@ jobs:
           persist-credentials: false
       - run: rustup toolchain install nightly-2026-11-15 --profile minimal
       - run: cargo install --locked cargo-fuzz --version 0.13.2
+      - name: Generate original GB, GBC and GBA corpus
+        run: cargo run --locked -p crabmon-emulation --example smoke_roms -- fuzz/corpus/rom_header
       - name: Exercise untrusted ROM headers
-        run: cargo +nightly-2026-11-15 fuzz run rom_header -- -max_total_time=30 -max_len=65536 -timeout=2 -rss_limit_mb=1024
+        run: cargo +nightly-2026-11-15 fuzz run rom_header -- -max_total_time=30 -max_len=131072 -timeout=2 -rss_limit_mb=1024

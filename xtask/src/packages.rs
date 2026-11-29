@@ -79,6 +79,7 @@ pub(crate) fn package_windows(
 
     let mut compiler = Command::new(iscc);
     compiler
+        .arg("--no-ide-signtools")
         .arg(format!("/DAppVersion={VERSION}"))
         .arg(format!("/DStageDir={}", stage.display()))
         .arg(format!("/O{}", stage.display()));
