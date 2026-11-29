@@ -9,7 +9,10 @@ use std::{env, ffi::OsString, path::PathBuf, process::ExitCode};
 use eframe::egui;
 use services::{Paths, Services, Settings};
 
-const HELP: &str = "CrabMon 0.1.0 — Open. Play. Nothing else.
+const HELP: &str = concat!(
+    "CrabMon ",
+    env!("CARGO_PKG_VERSION"),
+    " — Open. Play. Nothing else.
 
 Uso: CrabMon.exe [opciones] [ROM]
   --open <archivo>  Abre una ROM .gb, .gbc o .gba
@@ -21,7 +24,8 @@ Uso: CrabMon.exe [opciones] [ROM]
   --help           Muestra esta guía
   --version        Muestra la versión
 
-F10 permite salir de Zen y F11 de pantalla completa.";
+F10 permite salir de Zen y F11 de pantalla completa."
+);
 
 #[derive(Debug, Default, PartialEq, Eq)]
 struct Startup {

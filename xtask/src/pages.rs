@@ -12,7 +12,7 @@ use crate::{
     packages::{installer_name, portable_name},
 };
 
-const STATUS: &str = r#"<p id="downloads-status">Todavía no hay una versión estable disponible para descargar en GitHub.</p>"#;
+const STATUS: &str = r#"<p id="downloads-status">Todavía no hay una versión disponible para descargar en GitHub.</p>"#;
 const HISTORY: &str =
     r#"<p id="release-history">Todavía no hay versiones publicadas en GitHub Releases.</p>"#;
 
@@ -73,6 +73,7 @@ const PAGES: &[Page] = &[
 enum ReleaseInput {
     Snapshot {
         latest: Option<Release>,
+        preview: Option<Release>,
         history: Vec<Publication>,
     },
     Latest(Option<Release>),
@@ -104,17 +105,33 @@ struct Asset {
 
 pub(crate) fn build(root: &Path, repository: &str, release: &Path, output: &Path) -> Result<()> {
     check_repository(repository)?;
-    let (latest, history) = match serde_json::from_slice(&fs::read(release)?)? {
-        ReleaseInput::Snapshot { latest, history } => (latest, history),
-        ReleaseInput::Latest(latest) => (latest, Vec::new()),
+    let (latest, preview, history) = match serde_json::from_slice(&fs::read(release)?)? {
+        ReleaseInput::Snapshot {
+            latest,
+            preview,
+            history,
+        } => (latest, preview, history),
+        ReleaseInput::Latest(latest) => (latest, None, Vec::new()),
     };
     let release_history = history
         .iter()
-        .chain(latest.as_ref().map(|release| &release.publication));
+        .chain(latest.as_ref().map(|release| &release.publication))
+        .chain(preview.as_ref().map(|release| &release.publication));
     let history = publication_history(repository, release_history);
-    let status = latest
-        .map(|release| download_links(repository, release))
-        .transpose()?;
+    let downloads = [(latest, false), (preview, true)]
+        .into_iter()
+        .filter_map(|(release, preview)| {
+            release.map(|release| download_links(repository, release, preview))
+        })
+        .collect::<Result<Vec<_>>>()?;
+    let status = if downloads.is_empty() {
+        STATUS.to_owned()
+    } else {
+        format!(
+            r#"<div id="downloads-status">{}</div>"#,
+            downloads.join("\n")
+        )
+    };
     let site = root.join("website");
     let layout = fs::read_to_string(site.join("_layout.html"))?;
     if output.exists() {
@@ -137,7 +154,7 @@ pub(crate) fn build(root: &Path, repository: &str, release: &Path, output: &Path
             fs::read_to_string(site.join(&relative))?.replace("{{repository}}", repository);
         match page.directory {
             "descargas" => {
-                content = fill_marker(&content, STATUS, status.as_deref().unwrap_or(STATUS))?;
+                content = fill_marker(&content, STATUS, &status)?;
             }
             "versiones" => {
                 content = fill_marker(&content, HISTORY, history.as_deref().unwrap_or(HISTORY))?;
@@ -240,7 +257,7 @@ fn publication_history<'a>(
     ))
 }
 
-fn download_links(repository: &str, release: Release) -> Result<String> {
+fn download_links(repository: &str, release: Release, preview: bool) -> Result<String> {
     let publication = release.publication;
     let version = Version::parse(
         publication
@@ -249,11 +266,11 @@ fn download_links(repository: &str, release: Release) -> Result<String> {
             .ok_or("Invalid release tag")?,
     )?;
     if publication.draft
-        || publication.prerelease
-        || !version.pre.is_empty()
+        || publication.prerelease != preview
+        || (!preview && !version.pre.is_empty())
         || !version.build.is_empty()
     {
-        return Err("Pages only accepts a published stable release".into());
+        return Err("Pages downloads require a published release for the requested channel".into());
     }
     let tag = format!("v{version}");
     if publication.tag_name != tag {
@@ -283,9 +300,14 @@ fn download_links(repository: &str, release: Release) -> Result<String> {
         return Err("Latest published release is missing validated Windows assets".into());
     }
     let notes = escape_html(release.body.as_deref().unwrap_or(""));
+    let channel = if preview {
+        "Versión previa"
+    } else {
+        "Versión estable"
+    };
     Ok(format!(
-        r#"<div id="downloads-status">
-        <p>Versión {version} para Windows x64.</p>
+        r#"<div>
+        <h3>{channel} {version} para Windows x64</h3>
         <div class="download-buttons"><a class="button" href="https://github.com/{repository}/releases/download/{tag}/{installer}">Descargar instalador</a>
         <a class="button button-outline" href="https://github.com/{repository}/releases/download/{tag}/{portable}">Descargar ZIP portable</a></div>
         <p><a href="https://github.com/{repository}/releases/download/{tag}/SHA256SUMS.txt">Sumas SHA-256</a> · <a href="https://github.com/{repository}/releases/tag/{tag}">Ver publicación en GitHub</a></p>
@@ -472,6 +494,16 @@ mod tests {
         assert!(downloads.contains("/releases/download/v0.2.0/CrabMon-Setup-0.2.0-win-x64.exe"));
         assert!(!downloads.contains("/releases/download/v0.3.0-beta.1/"));
         assert!(downloads.contains("&lt;script&gt;note&lt;/script&gt;"));
+
+        let mut preview_input = input.clone();
+        preview_input["preview"] = preview_input["latest"].take();
+        preview_input["preview"]["prerelease"] = json!(true);
+        let site = preview(&preview_input).unwrap();
+        let downloads = fs::read_to_string(site.path().join("site/descargas/index.html")).unwrap();
+        assert!(downloads.contains("Versión previa 0.2.0 para Windows x64"));
+        assert!(downloads.contains("/releases/download/v0.2.0/CrabMon-Portable-0.2.0-win-x64.zip"));
+        preview_input["preview"]["draft"] = json!(true);
+        assert!(preview(&preview_input).is_err());
 
         input["latest"]["assets"][0]["browser_download_url"] = json!("https://example.com/bad.exe");
         let error = preview(&input).unwrap_err();

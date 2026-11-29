@@ -40,9 +40,11 @@ jobs:
           elseif ($response.StatusCode -eq 200) { $latest = ConvertFrom-Json -InputObject $response.Content }
           else { throw "GitHub Releases returned HTTP $($response.StatusCode)." }
           $publications = Invoke-RestMethod "${base}?per_page=100" -Headers $headers
+          $preview = $publications | Where-Object { $_.prerelease -and -not $_.draft } |
+            Sort-Object published_at -Descending | Select-Object -First 1
           $history = @($publications | Where-Object { -not $_.draft } |
             Select-Object tag_name, draft, prerelease, published_at)
-          @{ latest = $latest; history = $history } | ConvertTo-Json -Depth 16 |
+          @{ latest = $latest; preview = $preview; history = $history } | ConvertTo-Json -Depth 16 |
             Set-Content -LiteralPath release.json -Encoding utf8NoBOM
       - run: cargo run --locked -p xtask -- pages "$GITHUB_REPOSITORY" release.json _site
       - uses: actions/upload-pages-artifact@7b1f4a764d45c48632c6b24a0339c27f5614fb0b # v4

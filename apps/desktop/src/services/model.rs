@@ -1,6 +1,6 @@
 use std::{collections::BTreeMap, path::PathBuf};
 
-use crabmon_emulation::{Capabilities, Console};
+use crabmon_emulation::{Capabilities, Console, Input};
 use serde::{Deserialize, Serialize};
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
@@ -26,17 +26,41 @@ pub enum Theme {
     System,
 }
 
+#[derive(Clone, Copy, Debug, Default, Deserialize, PartialEq, Eq, Serialize)]
+pub enum ArcadeSkin {
+    #[default]
+    Classic,
+    Ivory,
+    Graphite,
+}
+
+impl ArcadeSkin {
+    pub const ALL: [Self; 3] = [Self::Classic, Self::Ivory, Self::Graphite];
+
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::Classic => "Clásico",
+            Self::Ivory => "Marfil",
+            Self::Graphite => "Grafito",
+        }
+    }
+}
+
 #[derive(Clone, Debug, Deserialize, PartialEq, Serialize)]
 #[serde(default)]
 pub struct Settings {
     pub theme: Theme,
     pub volume: f32,
     pub pause_unfocused: bool,
+    pub background_controller: bool,
     pub integer_scale: bool,
     pub bilinear: bool,
     pub zoom: f32,
     pub arcade_color: [u8; 3],
+    pub arcade_mode: bool,
+    pub arcade_skin: ArcadeSkin,
     pub show_arcade_controls: bool,
+    pub swap_controller_ab: bool,
     pub game_keys: BTreeMap<String, String>,
     pub command_keys: BTreeMap<String, String>,
     pub show_fps: bool,
@@ -54,15 +78,19 @@ impl Default for Settings {
         Self {
             theme: Theme::System,
             volume: 0.65,
-            pause_unfocused: true,
+            pause_unfocused: false,
+            background_controller: false,
             integer_scale: false,
             bilinear: false,
             zoom: 1.0,
             arcade_color: [67, 54, 98],
+            arcade_mode: false,
+            arcade_skin: ArcadeSkin::Classic,
             show_arcade_controls: true,
+            swap_controller_ab: false,
             game_keys: BTreeMap::new(),
             command_keys: BTreeMap::new(),
-            show_fps: false,
+            show_fps: true,
             always_on_top: false,
             window_size: None,
             window_position: None,
@@ -108,7 +136,9 @@ pub struct Snapshot {
     pub slot: u8,
     pub busy: bool,
     pub fps: f64,
+    pub controllers: ControllerStatus,
     pub update: Option<UpdateInfo>,
+    pub update_status: Option<String>,
     pub update_progress: UpdateProgress,
 }
 
@@ -128,10 +158,28 @@ impl Default for Snapshot {
             slot: 1,
             busy: false,
             fps: 0.0,
+            controllers: ControllerStatus::default(),
             update: None,
+            update_status: None,
             update_progress: UpdateProgress::Unavailable,
         }
     }
+}
+
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct ControllerStatus {
+    pub devices: Vec<ControllerDevice>,
+    pub preferred: Option<usize>,
+    pub active: Option<usize>,
+    pub input: Input,
+    pub unavailable: Option<String>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ControllerDevice {
+    pub id: usize,
+    pub name: String,
+    pub mapped: bool,
 }
 
 #[derive(Clone)]
@@ -157,9 +205,11 @@ pub enum Request {
     OpenPath(PathBuf),
     Play(String),
     Resume,
-    Stop,
+    Suspend,
     TogglePause,
-    Focus(bool),
+    Focus { window: bool, blocked: bool },
+    WatchControllers(bool),
+    SelectController(Option<usize>),
     Speed(u8),
     Favorite(String),
     Remove(String),

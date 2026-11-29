@@ -9,6 +9,10 @@ on:
         description: Publish the previously validated draft for this tag
         type: boolean
         default: false
+      prerelease:
+        description: Publish as a preview outside the stable update channel
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -117,7 +121,14 @@ jobs:
         run: |
           $PSNativeCommandUseErrorActionPreference = $true
           $assets = @(Get-ChildItem -LiteralPath dist -File | ForEach-Object FullName)
-          gh release create $env:GITHUB_REF_NAME --repo $env:GITHUB_REPOSITORY --verify-tag --draft --generate-notes --title "CrabMon $env:GITHUB_REF_NAME" @assets
+          $version = [regex]::Escape($env:GITHUB_REF_NAME.Substring(1))
+          $notes = [regex]::Match((Get-Content -LiteralPath CHANGELOG.md -Raw), "(?ms)^## $version(?:[ \t][^\r\n]*)?\r?\n(?<body>.*?)(?=^## |\z)")
+          $notesArgs = @('--generate-notes')
+          if ($notes.Success) {
+            $notes.Groups['body'].Value.Trim() | Set-Content -LiteralPath release-notes.md -Encoding utf8NoBOM
+            $notesArgs = @('--notes-file', 'release-notes.md')
+          }
+          gh release create $env:GITHUB_REF_NAME --repo $env:GITHUB_REPOSITORY --verify-tag --draft --title "CrabMon $env:GITHUB_REF_NAME" @notesArgs @assets
 
   publish:
     if: ${{ github.event_name == 'workflow_dispatch' && inputs.publish }}
@@ -135,8 +146,12 @@ jobs:
       - name: Verify approval and reference
         env:
           CRABMON_STABLE_READY_TAG: ${{ vars.CRABMON_STABLE_READY_TAG }}
+          PRERELEASE: ${{ inputs.prerelease }}
         run: |
-          if ($env:GITHUB_REF_TYPE -ne 'tag' -or $env:GITHUB_REF_PROTECTED -ne 'true' -or $env:CRABMON_STABLE_READY_TAG -ne $env:GITHUB_REF_NAME) {
+          if ($env:GITHUB_REF_TYPE -ne 'tag' -or $env:GITHUB_REF_PROTECTED -ne 'true') {
+            throw 'Publication requires a protected tag.'
+          }
+          if ($env:PRERELEASE -ne 'true' -and $env:CRABMON_STABLE_READY_TAG -ne $env:GITHUB_REF_NAME) {
             throw 'This stable tag has not been approved for publication.'
           }
           cargo run --locked -p xtask -- check-tag $env:GITHUB_REF_NAME
@@ -159,7 +174,9 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
+          PRERELEASE: ${{ inputs.prerelease }}
         run: |
           $PSNativeCommandUseErrorActionPreference = $true
-          gh release edit $env:GITHUB_REF_NAME --repo $env:GITHUB_REPOSITORY --draft=false --latest
+          $channel = if ($env:PRERELEASE -eq 'true') { @('--prerelease', '--latest=false') } else { @('--latest') }
+          gh release edit $env:GITHUB_REF_NAME --repo $env:GITHUB_REPOSITORY --draft=false @channel
           gh workflow run pages.yml --repo $env:GITHUB_REPOSITORY --ref $env:DEFAULT_BRANCH
