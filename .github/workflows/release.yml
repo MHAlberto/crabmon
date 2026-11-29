@@ -1,0 +1,165 @@
+name: Windows release
+
+on:
+  push:
+    tags: ['v*']
+  workflow_dispatch:
+    inputs:
+      publish:
+        description: Publish the previously validated draft for this tag
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+concurrency:
+  group: crabmon-release-${{ github.ref }}
+  cancel-in-progress: false
+
+env:
+  CRABMON_GITHUB_REPOSITORY: ${{ github.repository }}
+  CRABMON_UPDATE_PUBLIC_KEY: ${{ vars.CRABMON_UPDATE_PUBLIC_KEY }}
+
+jobs:
+  security:
+    if: ${{ !inputs.publish }}
+    uses: ./.github/workflows/security.yml
+
+  build:
+    if: ${{ !inputs.publish }}
+    runs-on: windows-2022
+    timeout-minutes: 50
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - name: Verify protected tag
+        run: |
+          if ($env:GITHUB_REF_TYPE -ne 'tag' -or $env:GITHUB_REF_PROTECTED -ne 'true') { throw 'Release requires a protected tag.' }
+          cargo run --locked -p xtask -- check-tag $env:GITHUB_REF_NAME
+      - run: cargo run --locked -p xtask -- verify
+      - run: cargo build --release --locked -p crabmon-desktop --target x86_64-pc-windows-msvc
+      - run: cargo build --release --locked -p crabmon-updater --target x86_64-pc-windows-msvc
+      - name: Package and exercise Windows artifacts
+        run: |
+          $PSNativeCommandUseErrorActionPreference = $true
+          $iscc = ./packaging/windows/prepare-compiler.ps1 -ToolDir 'target/tools'
+          $binary = 'target/x86_64-pc-windows-msvc/release/CrabMon.exe'
+          $updater = 'target/x86_64-pc-windows-msvc/release/CrabMonUpdater.exe'
+          cargo run --locked -p xtask -- package-windows $binary $iscc $updater
+          $version = $env:GITHUB_REF_NAME.Substring(1)
+          ./packaging/windows/smoke.ps1 -Executable dist/CrabMon.exe `
+            -Installer "dist/CrabMon-Setup-$version-win-x64.exe" `
+            -Portable "dist/CrabMon-Portable-$version-win-x64.zip" `
+            -Version $version -Scratch "$env:RUNNER_TEMP/crabmon-release-smoke" -ExpectUpdater
+      - name: Create SPDX SBOM and verify checksums
+        run: |
+          $PSNativeCommandUseErrorActionPreference = $true
+          cargo install --locked cargo-sbom --version 0.10.0
+          cargo sbom --output-format spdx_json_2_3 | Set-Content -Encoding utf8NoBOM dist/SBOM.spdx.json
+          if ((Get-Content -Raw -LiteralPath dist/SBOM.spdx.json | ConvertFrom-Json).spdxVersion -ne 'SPDX-2.3') { throw 'Invalid SPDX document.' }
+          git diff --exit-code -- Cargo.lock
+          cargo run --locked -p xtask -- hash-release dist
+          cargo run --locked -p xtask -- verify-release dist
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: crabmon-windows-release
+          path: dist/
+          if-no-files-found: error
+
+  draft:
+    needs: [build, security]
+    runs-on: windows-2022
+    timeout-minutes: 20
+    environment: release-signing
+    permissions:
+      contents: write
+      attestations: write
+      id-token: write
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
+        with:
+          name: crabmon-windows-release
+          path: dist
+      - name: Prepare validated signing tool and manifest
+        if: ${{ vars.CRABMON_UPDATE_PUBLIC_KEY != '' }}
+        run: |
+          $PSNativeCommandUseErrorActionPreference = $true
+          $date = [DateTime]::UtcNow.ToString('yyyy-MM-ddTHH:mm:ssZ')
+          cargo run --locked -p xtask -- update-manifest dist $env:GITHUB_REPOSITORY $date
+          cargo build --locked -p crabmon-update --bin crabmon-sign
+      - name: Sign exact manifest bytes
+        env:
+          CRABMON_UPDATE_SIGNING_SEED: ${{ secrets.CRABMON_UPDATE_SIGNING_SEED }}
+        run: |
+          $PSNativeCommandUseErrorActionPreference = $true
+          if ($env:CRABMON_UPDATE_PUBLIC_KEY) {
+            if (-not $env:CRABMON_UPDATE_SIGNING_SEED) { throw 'A trusted public key requires its corresponding signing seed.' }
+            ./target/debug/crabmon-sign.exe dist/update-manifest.json dist/update-manifest.sig
+          } elseif ($env:CRABMON_UPDATE_SIGNING_SEED) {
+            throw 'Configure the public key before exposing a signing seed.'
+          }
+      - name: Validate final release files
+        run: |
+          $PSNativeCommandUseErrorActionPreference = $true
+          cargo run --locked -p xtask -- hash-release dist
+          cargo run --locked -p xtask -- verify-release dist
+      - uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4
+        with:
+          subject-path: dist/*
+      - name: Create draft release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $PSNativeCommandUseErrorActionPreference = $true
+          $assets = @(Get-ChildItem -LiteralPath dist -File | ForEach-Object FullName)
+          gh release create $env:GITHUB_REF_NAME --repo $env:GITHUB_REPOSITORY --verify-tag --draft --generate-notes --title "CrabMon $env:GITHUB_REF_NAME" @assets
+
+  publish:
+    if: ${{ github.event_name == 'workflow_dispatch' && inputs.publish }}
+    runs-on: windows-2022
+    timeout-minutes: 25
+    environment: release-publish
+    permissions:
+      contents: write
+      attestations: read
+      actions: write
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - name: Verify approval and reference
+        env:
+          CRABMON_STABLE_READY_TAG: ${{ vars.CRABMON_STABLE_READY_TAG }}
+        run: |
+          if ($env:GITHUB_REF_TYPE -ne 'tag' -or $env:GITHUB_REF_PROTECTED -ne 'true' -or $env:CRABMON_STABLE_READY_TAG -ne $env:GITHUB_REF_NAME) {
+            throw 'This stable tag has not been approved for publication.'
+          }
+          cargo run --locked -p xtask -- check-tag $env:GITHUB_REF_NAME
+      - name: Download and verify draft provenance
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $PSNativeCommandUseErrorActionPreference = $true
+          $draft = gh release view $env:GITHUB_REF_NAME --repo $env:GITHUB_REPOSITORY --json isDraft,isPrerelease | ConvertFrom-Json
+          if (-not $draft.isDraft -or $draft.isPrerelease) { throw 'Expected a stable draft release.' }
+          gh release download $env:GITHUB_REF_NAME --repo $env:GITHUB_REPOSITORY --pattern '*' --dir downloaded
+          if (-not (Test-Path -LiteralPath downloaded/SBOM.spdx.json -PathType Leaf)) { throw 'The SPDX SBOM is missing.' }
+          foreach ($artifact in (Get-ChildItem -LiteralPath downloaded -File)) {
+            gh attestation verify $artifact.FullName --repo $env:GITHUB_REPOSITORY `
+              --signer-workflow "$env:GITHUB_REPOSITORY/.github/workflows/release.yml" `
+              --source-ref $env:GITHUB_REF --source-digest $env:GITHUB_SHA --deny-self-hosted-runners
+          }
+          cargo run --locked -p xtask -- verify-release downloaded
+      - name: Publish validated draft and refresh Pages
+        env:
+          GH_TOKEN: ${{ github.token }}
+          DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
+        run: |
+          $PSNativeCommandUseErrorActionPreference = $true
+          gh release edit $env:GITHUB_REF_NAME --repo $env:GITHUB_REPOSITORY --draft=false --latest
+          gh workflow run pages.yml --repo $env:GITHUB_REPOSITORY --ref $env:DEFAULT_BRANCH

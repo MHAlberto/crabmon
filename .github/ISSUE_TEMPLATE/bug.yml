@@ -1,0 +1,21 @@
+name: Error de CrabMon
+description: Registrar un fallo que se puede reproducir
+title: 'Error: '
+body:
+  - type: input
+    id: version
+    attributes:
+      label: Versión de CrabMon y Windows
+    validations:
+      required: true
+  - type: textarea
+    id: reproduce
+    attributes:
+      label: Pasos para reproducir y resultado observado
+      description: Puedes incluir mensajes de error. Omite archivos de juego y datos personales.
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: Resultado esperado

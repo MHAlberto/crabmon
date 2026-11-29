@@ -1,0 +1,61 @@
+name: Dependency and secret audit
+
+on:
+  workflow_call:
+  workflow_dispatch:
+  pull_request:
+  push:
+    branches: [main]
+  schedule:
+    - cron: '17 4 * * 1'
+
+permissions:
+  contents: read
+
+jobs:
+  dependencies:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - run: cargo install --locked cargo-audit --version 0.23.0
+      - run: cargo install --locked cargo-deny --version 0.22.2
+      - run: mkdir -p security-reports
+      - name: RustSec advisory scan
+        run: cargo audit --file Cargo.lock --json > security-reports/rustsec.json
+      - name: Dependency licenses, sources and advisories
+        if: ${{ !cancelled() }}
+        run: cargo deny --locked --format json check 2> security-reports/cargo-deny.jsonl
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        if: ${{ always() }}
+        with:
+          name: rust-security-reports
+          path: security-reports/
+          if-no-files-found: error
+  secrets:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Build pinned secret scanner
+        run: go install github.com/zricethezav/gitleaks/v8@v8.30.1
+      - name: Scan tracked history with redaction
+        run: |
+          "$(go env GOPATH)/bin/gitleaks" git --redact=100 --no-banner .
+  rom-header-fuzz:
+    if: ${{ github.event_name == 'schedule' || github.event_name == 'workflow_dispatch' || startsWith(github.ref, 'refs/tags/') }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - run: rustup toolchain install nightly-2026-11-15 --profile minimal
+      - run: cargo install --locked cargo-fuzz --version 0.13.2
+      - name: Exercise untrusted ROM headers
+        run: cargo +nightly-2026-11-15 fuzz run rom_header -- -max_total_time=30 -max_len=65536 -timeout=2 -rss_limit_mb=1024

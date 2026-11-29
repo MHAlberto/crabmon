@@ -1,0 +1,10 @@
+name: Solicitud de funcionalidad
+description: Describir una mejora concreta
+body:
+  - type: textarea
+    id: need
+    attributes:
+      label: Qué quieres hacer en CrabMon
+      description: Describe el caso de uso y cómo sabrías que la mejora funciona.
+    validations:
+      required: true
