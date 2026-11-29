@@ -12,4 +12,15 @@ Windows 10 Pro 22H2 (19045), Intel Core i5-9400, MSVC x64. Se ejecutaron compila
 cargo run --locked --release -p crabmon-emulation --example benchmark -- 600
 ```
 
-La medida incluye la ejecución del motor, la conversión RGBA y el drenado de audio. Los tiempos corresponden a un cartucho ya en memoria. El arranque de la aplicación, la latencia de entrada, el uso de GPU, CPU y memoria bajo carga comercial requieren medidas adicionales. La aceleración disponible depende del ROM y del equipo.
+La medida incluye la ejecución del motor, la conversión RGBA y el drenado de audio. Los tiempos corresponden a un cartucho ya en memoria. La aceleración disponible depende de la ROM y del equipo.
+
+## Aplicación nativa en Windows
+
+Una ejecución de cada modo, Windows 10 Pro 19045.6466, i5-9400, compilación release y perfil portable aislado. El reloj parte del lanzamiento del proceso. La captura incluye renderizado, transferencia y codificación del PNG.
+
+| Escenario | Primera ventana detectada | PNG guardado | Pico del conjunto residente |
+| --- | ---: | ---: | ---: |
+| Biblioteca poblada | 106 ms | 1 397 ms | 253.29 MiB |
+| Reproductor GBA, ROM sintética | 50 ms | 1 731 ms | 266.76 MiB |
+
+Se registró la aparición de un HWND y el pico total de `PeakWorkingSet64`. Quedan pendientes la primera pintura visible, el arranque frío y caliente con muestras repetidas, memoria privada y gráfica, latencia de entrada y rendimiento con ROMs comerciales. La medición no permite declarar alcanzados los objetivos de arranque o RAM.

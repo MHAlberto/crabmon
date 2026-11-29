@@ -53,6 +53,7 @@ kbd { padding: .12em .34em; border-radius: .25em; background: var(--panel); colo
 .capture { margin: 0 auto 2rem; }
 .capture img { width: 100%; display: block; border: 1px solid var(--rule); border-radius: .7rem; }
 .capture figcaption { margin-top: .6rem; color: var(--muted); font-size: .9rem; }
+.zen { max-width: 38rem; margin: 1.5rem 0; }
 .footer { border-top: 1px solid var(--rule); padding-block: 1.5rem 2.5rem; font-size: .9rem; }
 @media (max-width: 620px) {
   .top { align-items: flex-start; flex-direction: column; }
