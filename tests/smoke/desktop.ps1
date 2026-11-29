@@ -80,5 +80,13 @@ Invoke-CrabMonCapture 'zen' @('--resume','--zen','--qa-capture-frame')
 $saves = @(Get-ChildItem -LiteralPath (Join-Path $scratch 'CrabMonData/saves') -Filter '*.sav' -File)
 $states = @(Get-ChildItem -LiteralPath (Join-Path $scratch 'CrabMonData/states') -Filter '*.recovery.crabstate' -File)
 if ($saves.Count -ne 3 -or $states.Count -ne 3) { throw 'Expected independent battery and recovery files for all three consoles.' }
+foreach ($save in $saves) {
+    $battery = [IO.File]::OpenRead($save.FullName)
+    try {
+        if ($battery.ReadByte() -ne 0x42) { throw "The expected test marker is missing in '$($save.Name)'." }
+    } finally {
+        $battery.Dispose()
+    }
+}
 $preferences = Get-Content -LiteralPath (Join-Path $profile 'settings.toml') -Raw
 if ($preferences -notmatch '(?m)^theme = "Dark"$') { throw 'Theme preference was lost on exit.' }

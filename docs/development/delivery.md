@@ -22,6 +22,18 @@ El código propio se licencia bajo Apache-2.0. `Cargo.lock` fija el grafo de dep
 - El paquete local incluye `CrabMon.exe`, `CrabMon-Setup-0.1.0-win-x64.exe`, `CrabMon-Portable-0.1.0-win-x64.zip`, `SHA256SUMS.txt`, `SBOM.spdx.json` y avisos de terceros. El instalador contiene el auxiliar de actualización.
 - Consulta las [mediciones reproducibles](performance.md) y las [pruebas de compatibilidad](../compatibility/matrix.md).
 
+## Resultados de la compilación local
+
+Las 22 pruebas del workspace pasaron en Windows x64. El smoke de escritorio abrió las tres ROMs originales, arrancó en modo seguro y recuperó una partida en Zen. Los tres archivos de batería contenían el marcador que escriben los cartuchos de prueba. El script también comprobó que se conservaran los estados de recuperación y el tema elegido.
+
+| Archivo | Bytes |
+| --- | ---: |
+| `CrabMon.exe` | 27 913 728 |
+| `CrabMon-Setup-0.1.0-win-x64.exe` | 10 433 510 |
+| `CrabMon-Portable-0.1.0-win-x64.zip` | 11 317 366 |
+
+Se comprobaron los SHA-256, la arquitectura PE x64, el contenido del ZIP y la presencia del auxiliar en el SBOM SPDX 2.3. El directorio local `dist` contiene los paquetes y sus sumas.
+
 ## GitHub
 
 - [Repositorio](https://github.com/MHAlberto/crabmon)
@@ -29,6 +41,8 @@ El código propio se licencia bajo Apache-2.0. `Cargo.lock` fija el grafo de dep
 - [GitHub Actions](https://github.com/MHAlberto/crabmon/actions)
 - [GitHub Releases](https://github.com/MHAlberto/crabmon/releases)
 - [Milestones](https://github.com/MHAlberto/crabmon/milestones)
+
+Pages está desplegado con capturas reales y mantiene el aviso de versión pendiente. La rama principal tiene protección contra borrado y sobrescritura. Los tags de versión y los entornos de publicación tienen protecciones independientes. El permiso de Projects no estaba disponible en la sesión de GitHub utilizada.
 
 ## Condiciones para el release estable
 
