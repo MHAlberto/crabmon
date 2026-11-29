@@ -12,7 +12,7 @@ CrabMon se distribuye bajo Apache-2.0. Sus dependencias mantienen sus licencias 
 | [gilrs](https://gitlab.com/gilrs-project/gilrs) | 0.11.1 | Apache-2.0 o MIT |
 | [redb](https://github.com/cberner/redb) | 5.0.0 | MIT o Apache-2.0 |
 | [BLAKE3](https://github.com/BLAKE3-team/BLAKE3) | 1.8.8 | CC0-1.0, Apache-2.0 o Apache-2.0 WITH LLVM-exception |
-| [ed25519-dalek](https://github.com/dalek-cryptography/curve25519-dalek) | 2.2.0 | BSD-3-Clause |
+| [ed25519-dalek](https://github.com/dalek-cryptography/curve25519-dalek) | 3.0.0 | BSD-3-Clause |
 | [ureq](https://github.com/algesten/ureq) | 3.1.4 | MIT o Apache-2.0 |
 | [Inno Setup](https://jrsoftware.org/inno-setup) | 7.1.1 | Licencia de Inno Setup. Herramienta de empaquetado. |
 

@@ -26,13 +26,9 @@ El código propio se licencia bajo Apache-2.0. `Cargo.lock` fija el grafo de dep
 
 Las 22 pruebas del workspace pasaron en Windows x64. El smoke de escritorio abrió las tres ROMs originales, arrancó en modo seguro y recuperó una partida en Zen. Los tres archivos de batería contenían el marcador que escriben los cartuchos de prueba. El script también comprobó que se conservaran los estados de recuperación y el tema elegido.
 
-| Archivo | Bytes |
-| --- | ---: |
-| `CrabMon.exe` | 27 913 728 |
-| `CrabMon-Setup-0.1.0-win-x64.exe` | 10 433 510 |
-| `CrabMon-Portable-0.1.0-win-x64.zip` | 11 317 366 |
+Se comprobaron los SHA-256, la arquitectura PE x64, el contenido del ZIP y la presencia del auxiliar en el SBOM SPDX 2.3. En Windows 10, la instalación, reinstalación y desinstalación por usuario conservaron la partida de prueba. El directorio local `dist` contiene los paquetes y sus sumas. Los ejecutables locales se generaron sin firma Authenticode.
 
-Se comprobaron los SHA-256, la arquitectura PE x64, el contenido del ZIP y la presencia del auxiliar en el SBOM SPDX 2.3. El directorio local `dist` contiene los paquetes y sus sumas.
+La auditoría de GitHub detectó RUSTSEC-2026-0620 en la dependencia de Ed25519. El lockfile fija `curve25519-dalek` 5.1.0 a través de `ed25519-dalek` 3.0.0. El formato de los manifiestos y sus firmas se conserva. [Aviso de RustSec](https://github.com/RustSec/advisory-db/blob/ab9242e/crates/curve25519-dalek/RUSTSEC-2026-0620.md)
 
 ## GitHub
 
