@@ -47,6 +47,7 @@ pub(crate) fn package_windows(
     iscc: &Path,
     updater: Option<&Path>,
     signing: Option<&Authenticode<'_>>,
+    dist: &Path,
 ) -> Result<()> {
     check_tag(&format!("v{VERSION}"))?;
     check_pe(exe, true)?;
@@ -108,12 +109,11 @@ pub(crate) fn package_windows(
     zip.finish()?;
     check_portable(stage, &portable)?;
 
-    let dist = root.join("dist");
-    fs::create_dir_all(&dist)?;
+    fs::create_dir_all(dist)?;
     for name in [EXE, installer.as_str(), portable.as_str(), NOTICES] {
         fs::copy(stage.join(name), dist.join(name))?;
     }
-    hash_release(&dist)?;
+    hash_release(dist)?;
     println!("Windows packages created in {}", dist.display());
     Ok(())
 }

@@ -15,6 +15,7 @@ use eframe::egui;
 use super::{
     Entry, Message, Paths, Request, Settings, Shared, UpdateInfo, UpdateProgress,
     audio::Audio,
+    controllers::Controllers,
     lock,
     rom::{self, read_rom},
     storage::{Catalog, display, unix_time},
@@ -24,6 +25,7 @@ use super::{
 type Result<T> = std::result::Result<T, String>;
 
 const CHECKPOINT: Duration = Duration::from_secs(20);
+const AUDIO_RETRY: Duration = Duration::from_secs(2);
 const DAY: u64 = 24 * 60 * 60;
 
 struct Session {
@@ -77,13 +79,15 @@ struct Worker {
     settings: Settings,
     settings_dirty: bool,
     focus: bool,
+    input_blocked: bool,
     speed: u8,
     slot: u8,
     safe: bool,
     audio: Option<Audio>,
-    audio_tried: bool,
+    audio_retry_at: Instant,
+    audio_issue: bool,
     audio_samples: Vec<[f32; 2]>,
-    gamepads: Option<gilrs::Gilrs>,
+    controllers: Controllers,
     frame_due: Instant,
     fps_epoch: Instant,
     last_video: Option<Instant>,
@@ -121,13 +125,15 @@ pub(super) fn run(
         settings,
         settings_dirty: false,
         focus: true,
+        input_blocked: false,
         speed: 1,
         slot: 1,
         safe,
         audio: None,
-        audio_tried: false,
+        audio_retry_at: Instant::now(),
+        audio_issue: false,
         audio_samples: Vec::with_capacity(2048),
-        gamepads: None,
+        controllers: Controllers::new(safe),
         frame_due: Instant::now(),
         fps_epoch: Instant::now(),
         frames_run: 0,
@@ -157,6 +163,9 @@ pub(super) fn run(
             worker.check_updates();
         }
         let now = Instant::now();
+        if worker.controllers.watching && now >= worker.controllers.inspect_at {
+            worker.inspect_controllers(now);
+        }
         let running = worker.is_running();
         if let Some(session) = worker.session.as_mut() {
             session.set_running(running);
@@ -170,13 +179,16 @@ pub(super) fn run(
                 worker.publish(false);
             }
         }
-        let wait = if running {
+        let mut wait = if running {
             worker.frame_due.saturating_duration_since(now)
         } else if worker.update_rx.is_some() || worker.download.is_some() {
             Duration::from_millis(200)
         } else {
             Duration::from_secs(1)
         };
+        if worker.controllers.watching {
+            wait = wait.min(worker.controllers.inspect_at.saturating_duration_since(now));
+        }
         match receiver.recv_timeout(wait) {
             Ok(Message::Request(request)) => {
                 let busy = matches!(
@@ -209,7 +221,9 @@ pub(super) fn run(
                 }
                 worker.publish(false);
             }
-            Err(RecvTimeoutError::Timeout) if running => worker.frame(),
+            Err(RecvTimeoutError::Timeout) if running && Instant::now() >= worker.frame_due => {
+                worker.frame()
+            }
             Err(RecvTimeoutError::Timeout) => {}
             Err(RecvTimeoutError::Disconnected) => {
                 let _ = worker.stop();
@@ -221,10 +235,33 @@ pub(super) fn run(
 }
 
 impl Worker {
+    fn inspect_controllers(&mut self, now: Instant) {
+        let status = self
+            .controllers
+            .inspect(now, self.settings.swap_controller_ab);
+        let mut snapshot = lock(&self.shared.snapshot);
+        if snapshot.controllers != status {
+            snapshot.controllers = status;
+            drop(snapshot);
+            self.ctx.request_repaint();
+        }
+    }
+
+    fn set_paused(&mut self, paused: bool) {
+        if let Some(session) = &mut self.session {
+            session.paused = paused;
+        }
+        if paused {
+            *lock(&self.shared.keyboard) = Input::default();
+        }
+        self.reset_clock();
+        self.sync_audio();
+    }
+
     fn is_running(&self) -> bool {
-        self.session
-            .as_ref()
-            .is_some_and(|s| !s.paused && (self.focus || !self.settings.pause_unfocused))
+        self.session.as_ref().is_some_and(|s| {
+            !s.paused && !self.input_blocked && (self.focus || !self.settings.pause_unfocused)
+        })
     }
 
     fn publish(&self, busy: bool) {
@@ -254,12 +291,15 @@ impl Worker {
     fn apply_settings(&mut self) {
         let pending = lock(&self.shared.pending_settings).take();
         if let Some(settings) = pending {
+            let was_running = self.is_running();
             self.settings = settings;
             self.settings_dirty = true;
             if let Err(e) = self.persist_settings() {
                 self.shared.notice(format!("Preferencias: {e}"));
             }
-            self.reset_clock();
+            if self.is_running() != was_running {
+                self.reset_clock();
+            }
             self.sync_audio();
             self.publish(false);
         }
@@ -276,7 +316,43 @@ impl Worker {
     fn sync_audio(&mut self) {
         let silent = !self.is_running() || self.speed == 0 || self.settings.volume == 0.0;
         if let Some(audio) = &mut self.audio {
-            audio.silence(silent);
+            audio.configure(silent, self.settings.volume);
+        }
+    }
+
+    fn refresh_audio(&mut self) {
+        let now = Instant::now();
+        if self.audio.as_ref().is_some_and(Audio::failed) {
+            self.audio = None;
+            self.audio_retry_at = now + AUDIO_RETRY;
+            self.audio_issue = true;
+            self.shared
+                .notice("Se perdió la salida de audio. Buscando una salida disponible.");
+        }
+        if self.safe
+            || self.audio.is_some()
+            || now < self.audio_retry_at
+            || self.speed == 0
+            || self.settings.volume == 0.0
+        {
+            return;
+        }
+        match Audio::open() {
+            Ok(audio) => {
+                self.audio = Some(audio);
+                if self.audio_issue {
+                    self.shared.notice("Salida de audio restablecida.");
+                    self.audio_issue = false;
+                }
+                self.sync_audio();
+            }
+            Err(error) => {
+                self.audio_retry_at = now + AUDIO_RETRY;
+                if !self.audio_issue {
+                    self.shared.notice(format!("Audio no disponible: {error}"));
+                    self.audio_issue = true;
+                }
+            }
         }
     }
 
@@ -366,17 +442,6 @@ impl Worker {
             uncommitted_time: Duration::ZERO,
             checkpoint_at: Instant::now() + CHECKPOINT,
         });
-        if !self.safe && !self.audio_tried {
-            self.audio_tried = true;
-            match Audio::open() {
-                Ok(audio) => self.audio = Some(audio),
-                Err(e) => self.shared.notice(format!("Audio no disponible: {e}")),
-            }
-            match gilrs::Gilrs::new() {
-                Ok(gamepads) => self.gamepads = Some(gamepads),
-                Err(e) => self.shared.notice(format!("Mandos no disponibles: {e}")),
-            }
-        }
         self.catalog_changed();
         self.reset_clock();
         self.sync_audio();
@@ -441,9 +506,8 @@ impl Worker {
         {
             self.shared.publish_frame(session.core.frames());
             if let Some(audio) = &mut self.audio {
-                audio.silence(true);
+                audio.flush();
             }
-            self.sync_audio();
             self.shared.notice("Estado recuperado.");
         } else {
             return Err("No hay un estado guardado para esta ranura.".into());
@@ -462,36 +526,56 @@ impl Worker {
                 self.start_game(entry, bytes, false)?;
             }
             Request::Play(id) => {
-                let entry = self.catalog()?.get(&id)?.clone();
-                self.play(entry, false)?;
+                if self
+                    .session
+                    .as_ref()
+                    .is_some_and(|session| session.entry.id == id)
+                {
+                    self.set_paused(false);
+                } else {
+                    let entry = self.catalog()?.get(&id)?.clone();
+                    self.play(entry, false)?;
+                }
             }
             Request::Resume => {
-                let entry = self
-                    .catalog()?
-                    .recent()
-                    .ok_or("Aún no hay una partida reciente.")?;
-                self.play(entry, true)?;
-            }
-            Request::Stop => self.stop()?,
-            Request::TogglePause => {
-                if let Some(session) = &mut self.session {
-                    session.paused = !session.paused;
+                if self.session.is_some() {
+                    self.set_paused(false);
+                } else {
+                    let entry = self
+                        .catalog()?
+                        .recent()
+                        .ok_or("Aún no hay una partida reciente.")?;
+                    self.play(entry, true)?;
                 }
-                self.reset_clock();
-                self.sync_audio();
             }
-            Request::Focus(focus) => {
-                self.focus = focus;
-                if !focus {
+            Request::Suspend => self.set_paused(true),
+            Request::TogglePause => {
+                let paused = self.session.as_ref().is_some_and(|session| !session.paused);
+                self.set_paused(paused);
+            }
+            Request::Focus { window, blocked } => {
+                let was_running = self.is_running();
+                self.focus = window;
+                self.input_blocked = blocked;
+                if !window || blocked {
                     *lock(&self.shared.keyboard) = Input::default();
                 }
-                self.reset_clock();
-                self.sync_audio();
+                if self.is_running() != was_running {
+                    self.reset_clock();
+                    self.sync_audio();
+                }
             }
+            Request::WatchControllers(watching) => self.controllers.watch(watching),
+            Request::SelectController(id) => self.controllers.select(id),
             Request::Speed(speed) if matches!(speed, 0 | 1 | 2 | 4 | 8) => {
-                self.speed = speed;
-                self.reset_clock();
-                self.sync_audio();
+                if self.speed != speed {
+                    self.speed = speed;
+                    if let Some(audio) = &mut self.audio {
+                        audio.flush();
+                    }
+                    self.reset_clock();
+                    self.sync_audio();
+                }
             }
             Request::Speed(_) => return Err("Velocidad incompatible.".into()),
             Request::Favorite(id) => {
@@ -568,29 +652,17 @@ impl Worker {
     }
 
     fn frame(&mut self) {
-        let input = if self.focus {
-            let mut input = *lock(&self.shared.keyboard);
-            if let Some(gamepads) = &mut self.gamepads {
-                while gamepads.next_event().is_some() {}
-                if let Some((_, pad)) = gamepads.gamepads().next() {
-                    use gilrs::{Axis, Button};
-                    let horizontal = pad.value(Axis::LeftStickX);
-                    let vertical = pad.value(Axis::LeftStickY);
-                    input.up |= pad.is_pressed(Button::DPadUp) || vertical > 0.55;
-                    input.down |= pad.is_pressed(Button::DPadDown) || vertical < -0.55;
-                    input.left |= pad.is_pressed(Button::DPadLeft) || horizontal < -0.55;
-                    input.right |= pad.is_pressed(Button::DPadRight) || horizontal > 0.55;
-                    input.a |= pad.is_pressed(Button::South);
-                    input.b |= pad.is_pressed(Button::East);
-                    input.l |= pad.is_pressed(Button::LeftTrigger);
-                    input.r |= pad.is_pressed(Button::RightTrigger);
-                    input.start |= pad.is_pressed(Button::Start);
-                    input.select |= pad.is_pressed(Button::Select);
-                }
-            }
-            input
+        self.refresh_audio();
+        let keyboard = if self.focus {
+            *lock(&self.shared.keyboard)
         } else {
             Input::default()
+        };
+        let input = if self.focus || self.settings.background_controller {
+            self.controllers
+                .apply(keyboard, self.settings.swap_controller_ab)
+        } else {
+            keyboard
         };
         let Some(session) = &mut self.session else {
             return;
@@ -609,19 +681,7 @@ impl Worker {
         self.audio_samples.clear();
         session.core.drain_audio(&mut self.audio_samples);
         if let Some(audio) = &mut self.audio {
-            if audio.failed() {
-                self.shared.notice(
-                    "Se perdió la salida de audio. Reinicia CrabMon para abrirla de nuevo.",
-                );
-                self.audio = None;
-            } else {
-                audio.push(
-                    &self.audio_samples,
-                    session.core.sample_rate(),
-                    self.speed,
-                    self.settings.volume,
-                );
-            }
+            audio.push(&self.audio_samples, session.core.sample_rate(), self.speed);
         }
         let now = Instant::now();
         let display_frame = self.speed == 1
@@ -654,16 +714,17 @@ impl Worker {
 
     fn check_updates(&mut self) {
         if self.safe {
-            self.shared
-                .notice("Las consultas de actualización están desactivadas en modo seguro.");
+            lock(&self.shared.snapshot).update_status =
+                Some("Las consultas de actualización están desactivadas en modo seguro.".into());
             return;
         }
         if self.update_rx.is_some() {
             return;
         }
         let Some(repository) = crabmon_update::configured_repository() else {
-            self.shared.notice(
-                "Esta compilación no tiene un repositorio oficial de actualizaciones configurado.",
+            lock(&self.shared.snapshot).update_status = Some(
+                "Esta compilación no tiene un repositorio oficial de actualizaciones configurado."
+                    .into(),
             );
             return;
         };
@@ -688,10 +749,14 @@ impl Worker {
                     .map_err(display);
                 let _ = tx.send(result);
             }) {
-            Ok(_) => self.update_rx = Some(rx),
-            Err(e) => self
-                .shared
-                .notice(format!("No se pudo iniciar la consulta: {e}")),
+            Ok(_) => {
+                self.update_rx = Some(rx);
+                lock(&self.shared.snapshot).update_status = Some("Consultando GitHub…".into());
+            }
+            Err(e) => {
+                lock(&self.shared.snapshot).update_status =
+                    Some(format!("No se pudo iniciar la consulta: {e}"))
+            }
         }
     }
 
@@ -711,7 +776,10 @@ impl Worker {
                     "CrabMon {} disponible en GitHub Releases.",
                     info.version
                 ));
-                lock(&self.shared.snapshot).update = Some(info);
+                let mut snapshot = lock(&self.shared.snapshot);
+                snapshot.update = Some(info);
+                snapshot.update_status = None;
+                drop(snapshot);
                 let idle = lock(&self.shared.snapshot).update_progress == UpdateProgress::Idle;
                 if self.settings.automatic_update_download
                     && idle
@@ -720,12 +788,12 @@ impl Worker {
                     self.shared.notice(format!("Descarga automática: {error}"));
                 }
             }
-            Ok(None) => self
-                .shared
-                .notice("Tienes instalada la versión estable más reciente."),
-            Err(e) => self
-                .shared
-                .notice(format!("No se pudieron consultar las actualizaciones: {e}")),
+            Ok(None) => {
+                let mut snapshot = lock(&self.shared.snapshot);
+                snapshot.update = None;
+                snapshot.update_status = Some("No hay una versión estable más reciente.".into());
+            }
+            Err(e) => lock(&self.shared.snapshot).update_status = Some(e),
         }
         self.ctx.request_repaint();
     }

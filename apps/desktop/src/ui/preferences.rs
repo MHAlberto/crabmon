@@ -1,5 +1,5 @@
 use super::commands::{CONTROLS, Chord, Command, Control, GameKey, SPECS, spec};
-use crate::services::{Settings, Theme};
+use crate::services::{ArcadeSkin, ControllerStatus, Settings, Snapshot, Theme, UpdateProgress};
 use eframe::egui::{self, Align, Key, Layout, RichText, ScrollArea, Slider, Ui};
 
 #[derive(Clone, Copy)]
@@ -99,17 +99,19 @@ pub(super) enum Tab {
 pub(super) struct PreferenceChange {
     pub changed: bool,
     pub remap: Option<Remap>,
+    pub controller: Option<Option<usize>>,
 }
 
 pub(super) fn show(
     ui: &mut Ui,
     settings: &mut Settings,
     tab: &mut Tab,
-    installer_available: bool,
+    snapshot: &Snapshot,
 ) -> PreferenceChange {
     let mut change = PreferenceChange {
         changed: false,
         remap: None,
+        controller: None,
     };
     ui.horizontal(|ui| {
         ui.selectable_value(tab, Tab::General, "General");
@@ -122,15 +124,24 @@ pub(super) fn show(
         .id_salt("settings-page")
         .max_height(height)
         .show(ui, |ui| match tab {
-            Tab::General => change.changed |= general(ui, settings, installer_available),
+            Tab::General => {
+                change.changed |= general(
+                    ui,
+                    settings,
+                    snapshot.update_progress != UpdateProgress::Unavailable,
+                );
+            }
             Tab::Game => {
+                controller_panel(ui, &snapshot.controllers, settings, &mut change);
+                ui.separator();
+                ui.label(RichText::new("Teclado de juego").strong());
                 for control in CONTROLS {
                     let label = control.binding(settings).label();
                     if binding_row(ui, control.label, label, true) {
                         change.remap = Some(Remap::Game(control));
                     }
                 }
-                if ui.button("Restablecer controles").clicked() {
+                if ui.button("Restablecer teclado").clicked() {
                     settings.game_keys.clear();
                     change.changed = true;
                 }
@@ -152,6 +163,89 @@ pub(super) fn show(
             }
         });
     change
+}
+
+fn controller_panel(
+    ui: &mut Ui,
+    status: &ControllerStatus,
+    settings: &mut Settings,
+    change: &mut PreferenceChange,
+) {
+    ui.label(RichText::new("Mandos").strong());
+    if let Some(message) = &status.unavailable {
+        ui.weak(message);
+    } else if status.devices.is_empty() {
+        ui.label("Conecta un mando por USB o emparéjalo por Bluetooth en Windows.");
+    } else {
+        let selected = status
+            .devices
+            .iter()
+            .find(|device| Some(device.id) == status.preferred);
+        egui::ComboBox::from_id_salt("active-controller")
+            .selected_text(selected.map_or("Automático", |device| device.name.as_str()))
+            .show_ui(ui, |ui| {
+                if ui.selectable_label(selected.is_none(), "Automático").clicked() {
+                    change.controller = Some(None);
+                }
+                for device in &status.devices {
+                    if ui.add_enabled(
+                        device.mapped,
+                        egui::Button::selectable(status.preferred == Some(device.id), &device.name),
+                    ).on_disabled_hover_text("Windows detectó el mando. GilRs todavía no tiene un mapa para este dispositivo.").clicked() {
+                        change.controller = Some(Some(device.id));
+                    }
+                }
+            });
+        if let Some(device) = status
+            .devices
+            .iter()
+            .find(|device| Some(device.id) == status.active)
+        {
+            ui.weak(format!("Mando activo: {}", device.name));
+            let input = status.input;
+            ui.horizontal_wrapped(|ui| {
+                for (label, pressed) in [
+                    ("Arriba", input.up),
+                    ("Abajo", input.down),
+                    ("Izq.", input.left),
+                    ("Der.", input.right),
+                    ("A", input.a),
+                    ("B", input.b),
+                    ("L", input.l),
+                    ("R", input.r),
+                    ("Start", input.start),
+                    ("Select", input.select),
+                ] {
+                    let text = RichText::new(label).monospace();
+                    if pressed {
+                        ui.colored_label(super::style::colors(ui).accent, text.strong());
+                    } else {
+                        ui.label(text.weak());
+                    }
+                }
+            });
+        } else {
+            ui.weak("Hay mandos detectados sin una asignación reconocida.");
+        }
+    }
+    change.changed |= ui
+        .checkbox(
+            &mut settings.swap_controller_ab,
+            "Intercambiar A y B del mando",
+        )
+        .changed();
+    change.changed |= ui
+        .add_enabled(
+            !settings.pause_unfocused,
+            egui::Checkbox::new(
+                &mut settings.background_controller,
+                "Usar el mando en segundo plano",
+            ),
+        )
+        .on_hover_text(
+            "Usa Windows para cambiar de ventana. El teclado se libera al perder el foco.",
+        )
+        .changed();
 }
 
 fn general(ui: &mut Ui, settings: &mut Settings, installer_available: bool) -> bool {
@@ -192,12 +286,17 @@ fn general(ui: &mut Ui, settings: &mut Settings, installer_available: bool) -> b
             changed = true;
         }
     });
-    changed |= ui
+    let mut play_in_background = !settings.pause_unfocused;
+    if ui
         .checkbox(
-            &mut settings.pause_unfocused,
-            "Pausar al cambiar de ventana",
+            &mut play_in_background,
+            "Mantener juego y audio en segundo plano",
         )
-        .changed();
+        .changed()
+    {
+        settings.pause_unfocused = !play_in_background;
+        changed = true;
+    }
     changed |= ui
         .checkbox(&mut settings.integer_scale, "Escalado entero de píxeles")
         .changed();
@@ -214,17 +313,30 @@ fn general(ui: &mut Ui, settings: &mut Settings, installer_available: bool) -> b
     ui.separator();
     ui.label(RichText::new("Modo arcade").strong());
     changed |= ui
+        .checkbox(&mut settings.arcade_mode, "Usar marco arcade")
+        .changed();
+    changed |= ui
         .checkbox(
             &mut settings.show_arcade_controls,
             "Mostrar controles arcade",
         )
         .changed();
-    ui.horizontal(|ui| {
-        ui.label("Color del marco");
-        changed |= ui
-            .color_edit_button_srgb(&mut settings.arcade_color)
-            .changed();
+    ui.horizontal_wrapped(|ui| {
+        ui.label("Skin");
+        for skin in ArcadeSkin::ALL {
+            changed |= ui
+                .selectable_value(&mut settings.arcade_skin, skin, skin.label())
+                .changed();
+        }
     });
+    if settings.arcade_skin == ArcadeSkin::Classic {
+        ui.horizontal(|ui| {
+            ui.label("Color del marco clásico");
+            changed |= ui
+                .color_edit_button_srgb(&mut settings.arcade_color)
+                .changed();
+        });
+    }
     ui.separator();
     ui.label(RichText::new("Actualizaciones").strong());
     if ui

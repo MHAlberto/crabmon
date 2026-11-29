@@ -10,6 +10,7 @@ pub(super) enum Command {
     Resume,
     Palette,
     Shortcuts,
+    Controls,
     View,
     Save,
     Slot,
@@ -107,9 +108,17 @@ pub(super) const SPECS: &[Spec] = &[
         Shortcuts,
         "shortcuts",
         "Todos los atajos",
-        "Consultar los comandos y controles",
+        "Consultar los atajos de la aplicación",
         "Aplicación",
         Some("F1")
+    ),
+    spec!(
+        Controls,
+        "controls",
+        "Controles",
+        "Configurar el teclado de juego y comprobar el mando",
+        "Partida",
+        None
     ),
     spec!(
         View,
@@ -171,7 +180,7 @@ pub(super) const SPECS: &[Spec] = &[
         Fullscreen,
         "fullscreen",
         "Pantalla completa",
-        "Alternar el tamaño de la ventana",
+        "Mostrar solo el juego a pantalla completa. F11 restaura la ventana",
         "Vista",
         Some("F11")
     ),

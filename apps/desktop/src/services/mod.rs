@@ -1,4 +1,5 @@
 mod audio;
+mod controllers;
 mod model;
 mod rom;
 mod storage;
@@ -17,7 +18,10 @@ use std::{
 use crabmon_emulation::{Input, VideoFrame};
 use eframe::egui;
 
-pub use model::{Entry, Request, Settings, Snapshot, Theme, UpdateInfo, UpdateProgress};
+pub use model::{
+    ArcadeSkin, ControllerStatus, Entry, Request, Settings, Snapshot, Theme, UpdateInfo,
+    UpdateProgress,
+};
 pub use storage::Paths;
 
 #[derive(Default)]
@@ -265,6 +269,44 @@ mod tests {
             })
         });
         let entry = service.snapshot().playing.unwrap();
+        service.take_frame();
+        assert!(service.send(Request::Focus {
+            window: false,
+            blocked: false
+        }));
+        until(|| service.take_frame().is_some());
+        assert!(!service.snapshot().paused);
+
+        let mut settings = service.snapshot().settings;
+        settings.pause_unfocused = true;
+        service.configure(settings);
+        until(|| service.snapshot().paused);
+        assert!(service.send(Request::Focus {
+            window: true,
+            blocked: false
+        }));
+        until(|| !service.snapshot().paused);
+        assert!(service.send(Request::Focus {
+            window: true,
+            blocked: true
+        }));
+        until(|| service.snapshot().paused);
+        assert!(service.send(Request::Focus {
+            window: true,
+            blocked: false
+        }));
+        until(|| !service.snapshot().paused);
+
+        assert!(service.send(Request::Suspend));
+        until(|| service.snapshot().paused);
+        let moved = root.join("temporary-location.gb");
+        fs::rename(&file, &moved).unwrap();
+        assert!(service.send(Request::Resume));
+        until(|| {
+            let snapshot = service.snapshot();
+            !snapshot.paused && snapshot.playing.is_some_and(|game| game.id == entry.id)
+        });
+        fs::rename(moved, &file).unwrap();
         assert!(service.send(Request::SaveState));
         assert!(service.send(Request::Screenshot));
         until(|| {

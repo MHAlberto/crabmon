@@ -44,16 +44,18 @@ impl Library {
             .fill(palette.panel)
             .inner_margin(egui::Margin::symmetric(20, 9))
             .show(ui, |ui| {
-                ui.horizontal(|ui| {
+                ui.horizontal_wrapped(|ui| {
                     style::wordmark(ui, self.logo.as_ref());
-                    ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                        if ui.button("Configuración").clicked() {
-                            action = Some(Action::Command(Command::Settings));
+                    for (label, command) in [
+                        ("Controles", Command::Controls),
+                        ("Atajos", Command::Shortcuts),
+                        ("Configuración", Command::Settings),
+                        ("Buscar actualizaciones", Command::Updates),
+                    ] {
+                        if ui.button(label).clicked() {
+                            action = Some(Action::Command(command));
                         }
-                        if ui.button("⌨ Atajos").clicked() {
-                            action = Some(Action::Command(Command::Shortcuts));
-                        }
-                    });
+                    }
                 });
             });
         ui.spacing_mut().item_spacing.y = 0.0;

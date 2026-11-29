@@ -1,4 +1,4 @@
-use super::commands::{CONTROLS, Chord, Command, GameKey, SPECS, Spec};
+use super::commands::{Chord, Command, SPECS, Spec};
 use super::preferences::{self, Remap};
 use super::{Desktop, Overlay, consume, pressed_chords, style};
 use crate::services::{Request, Settings, Snapshot, UpdateProgress};
@@ -27,7 +27,7 @@ impl Desktop {
         let Some(overlay) = self.overlay.take() else {
             return;
         };
-        if self.player.zen {
+        if self.player.immersive() {
             ctx.send_viewport_cmd(ViewportCommand::CursorVisible(true));
         }
         let response = Modal::new(egui::Id::new("crabmon-dialog")).show(ctx, |ui| {
@@ -50,7 +50,7 @@ impl Desktop {
                 self.remap_error = None;
             }
         }
-        if self.player.zen && self.overlay.is_none() {
+        if !self.library_visible && self.player.immersive() && self.overlay.is_none() {
             ctx.send_viewport_cmd(ViewportCommand::CursorVisible(false));
         }
     }
@@ -86,22 +86,25 @@ impl Desktop {
                 Resolution::Keep
             }
             Overlay::Settings => {
-                if title(ui, "Configuración") {
+                let heading = if self.preferences_tab == preferences::Tab::Game {
+                    "Controles"
+                } else {
+                    "Configuración"
+                };
+                if title(ui, heading) {
                     return Resolution::Close;
                 }
                 if let Some(remap) = self.remap {
                     self.show_remap(ui, remap);
                 } else {
                     let mut settings = self.settings.clone();
-                    let installer_available = snap.update_progress != UpdateProgress::Unavailable;
-                    let result = preferences::show(
-                        ui,
-                        &mut settings,
-                        &mut self.preferences_tab,
-                        installer_available,
-                    );
+                    let result =
+                        preferences::show(ui, &mut settings, &mut self.preferences_tab, snap);
                     if result.changed {
                         self.apply_settings(ui.ctx(), settings);
+                    }
+                    if let Some(controller) = result.controller {
+                        self.send(Request::SelectController(controller));
                     }
                     self.remap = result.remap;
                 }
@@ -144,6 +147,9 @@ impl Desktop {
                     return Resolution::Close;
                 }
                 ui.label(concat!("Versión instalada ", env!("CARGO_PKG_VERSION")));
+                if let Some(status) = &snap.update_status {
+                    ui.weak(status);
+                }
                 if let Some(update) = &snap.update {
                     ui.label(format!("Versión disponible {}", update.version));
                     if let Some(size) = update.download_bytes {
@@ -161,7 +167,7 @@ impl Desktop {
                     if update.release_url.starts_with("https://github.com/") {
                         ui.hyperlink_to("Ver publicación en GitHub", &update.release_url);
                     }
-                } else {
+                } else if snap.update_status.is_none() {
                     ui.weak("CrabMon consulta las publicaciones de GitHub en segundo plano.");
                 }
                 ui.add_space(5.0);
@@ -375,8 +381,10 @@ fn show_commands(
 
     let query = state.search.trim().to_lowercase();
     let exact = |spec: &&Spec| {
-        !palette
-            || query.is_empty()
+        if !palette {
+            return spec.binding(settings).is_some();
+        }
+        query.is_empty()
             || spec.label.to_lowercase().contains(&query)
             || spec.description.to_lowercase().contains(&query)
             || spec.category.to_lowercase().contains(&query)
@@ -387,6 +395,8 @@ fn show_commands(
     let mut matches: Vec<_> = SPECS.iter().filter(exact).collect();
     if palette {
         matches.sort_by_key(|spec| !spec.command.enabled(snap, frame_count));
+    } else {
+        matches.sort_by_key(|spec| spec.category);
     }
     if matches.is_empty() {
         ui.weak("No hay comandos que coincidan.");
@@ -408,7 +418,15 @@ fn show_commands(
         })
         .max_height(available)
         .show(ui, |ui| {
+            let mut category = "";
             for (index, spec) in matches.into_iter().enumerate() {
+                if !palette && spec.category != category {
+                    if !category.is_empty() {
+                        ui.separator();
+                    }
+                    category = spec.category;
+                    ui.label(RichText::new(category).strong());
+                }
                 let enabled = spec.command.enabled(snap, frame_count);
                 let active = palette && state.selected == index;
                 let response = ui
@@ -435,22 +453,6 @@ fn show_commands(
                 }
                 if moved && active {
                     response.scroll_to_me(Some(Align::Center));
-                }
-            }
-            if !palette {
-                ui.separator();
-                ui.label(RichText::new("Controles del juego").strong());
-                for control in CONTROLS {
-                    ui.horizontal(|ui| {
-                        ui.label(control.label);
-                        ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                            let binding = control.binding(settings);
-                            ui.weak(match binding {
-                                GameKey::RightShift => "Shift derecho",
-                                _ => binding.label(),
-                            });
-                        });
-                    });
                 }
             }
         });

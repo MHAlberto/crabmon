@@ -1,10 +1,10 @@
 use super::commands::Command;
-use super::{Action, style};
+use super::{Action, arcade::Cabinet, style};
 use crate::services::{Request, Settings, Snapshot};
 use crabmon_emulation::{Input, VideoFrame};
 use eframe::egui::{
     self, Align, Align2, Color32, ColorImage, Frame, Layout, Rect, RichText, Sense, Stroke,
-    StrokeKind, TextureHandle, TextureOptions, Ui, Vec2, ViewportCommand, pos2, vec2,
+    TextureHandle, TextureOptions, Ui, Vec2, ViewportCommand, pos2, vec2,
 };
 use std::sync::Arc;
 
@@ -19,11 +19,14 @@ pub(super) struct Player {
     show_first: usize,
     filter_linear: bool,
     pub zen: bool,
-    pub arcade: bool,
     pub fullscreen: bool,
 }
 
 impl Player {
+    pub fn immersive(&self) -> bool {
+        self.zen || self.fullscreen
+    }
+
     pub fn clear(&mut self) {
         self.screens.clear();
         self.show_first = 0;
@@ -94,10 +97,11 @@ impl Player {
         settings: &Settings,
     ) -> (Option<Action>, Input) {
         let mut action = None;
-        let arcade = self.arcade && !self.zen;
+        let immersive = self.immersive();
+        let arcade = settings.arcade_mode && !immersive;
         let palette = style::colors(ui);
         let mut controls = Input::default();
-        if !self.zen {
+        if !immersive {
             egui::Panel::top("player-toolbar")
                 .resizable(false)
                 .frame(
@@ -106,79 +110,81 @@ impl Player {
                         .inner_margin(egui::Margin::symmetric(12, 8)),
                 )
                 .show(ui, |ui| {
-                    ui.horizontal(|ui| {
-                        let title = snap
-                            .playing
-                            .as_ref()
-                            .map_or("", |entry| entry.title.as_str());
-                        let width = (ui.available_width() * 0.34).max(78.0);
-                        ui.add_sized(
-                            [width, 29.0],
-                            egui::Label::new(RichText::new(title).strong()).truncate(),
-                        )
-                        .on_hover_text(title);
-                        ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                            if ui
-                                .button(if self.fullscreen {
-                                    "Restaurar ventana"
-                                } else {
-                                    "Pantalla completa"
-                                })
-                                .clicked()
-                            {
-                                action = Some(Action::Command(Command::Fullscreen));
-                            }
-                            egui::ComboBox::from_id_salt("player-speed")
-                                .width(52.0)
-                                .selected_text(speed_label(snap.speed))
-                                .show_ui(ui, |ui| {
-                                    for speed in [1, 2, 4, 8, 0] {
-                                        if ui
-                                            .selectable_label(
-                                                snap.speed == speed,
-                                                speed_label(speed),
-                                            )
-                                            .clicked()
-                                        {
-                                            action = Some(Action::Request(Request::Speed(speed)));
-                                        }
+                    ui.horizontal_wrapped(|ui| {
+                        if ui.button("Biblioteca").on_hover_text("Ctrl+L").clicked() {
+                            action = Some(Action::Command(Command::Library));
+                        }
+                        if let Some(game) = &snap.playing {
+                            let width = (ui.available_width() * 0.20).clamp(80.0, 150.0);
+                            let name = game.path.file_name().unwrap_or_default().to_string_lossy();
+                            ui.add_sized(
+                                [width, 29.0],
+                                egui::Label::new(RichText::new(&game.title).strong()).truncate(),
+                            )
+                            .on_hover_text(format!("{}\n{} · {name}", game.title, game.console));
+                            ui.weak(game.console.to_string());
+                        }
+                        if settings.show_fps {
+                            let label = if snap.paused || snap.fps <= 0.0 {
+                                "— FPS".to_owned()
+                            } else {
+                                format!("{:.0} FPS", snap.fps)
+                            };
+                            ui.label(RichText::new(label).monospace().weak())
+                                .on_hover_text("Fotogramas emulados por segundo");
+                        }
+                        egui::ComboBox::from_id_salt("player-speed")
+                            .selected_text(format!("Velocidad {}", speed_label(snap.speed)))
+                            .show_ui(ui, |ui| {
+                                for speed in [1, 2, 4, 8, 0] {
+                                    if ui
+                                        .selectable_label(snap.speed == speed, speed_label(speed))
+                                        .clicked()
+                                    {
+                                        action = Some(Action::Request(Request::Speed(speed)));
                                     }
-                                });
+                                }
+                                ui.separator();
+                                let mut show_fps = settings.show_fps;
+                                if ui.checkbox(&mut show_fps, "Mostrar FPS").changed() {
+                                    action = Some(Action::ShowFps(show_fps));
+                                }
+                            });
+                        for (label, command) in [
+                            (
+                                if snap.paused { "Reanudar" } else { "Pausa" },
+                                Command::Pause,
+                            ),
+                            ("Controles", Command::Controls),
+                            ("Atajos", Command::Shortcuts),
+                            ("Pantalla completa", Command::Fullscreen),
+                        ] {
                             if ui
-                                .add_enabled(
-                                    Command::Pause.enabled(snap, 0),
-                                    egui::Button::new(if snap.paused {
-                                        "Reanudar"
-                                    } else {
-                                        "Pausa"
-                                    }),
-                                )
+                                .add_enabled(command.enabled(snap, 0), egui::Button::new(label))
                                 .clicked()
                             {
-                                action = Some(Action::Command(Command::Pause));
+                                action = Some(Action::Command(command));
                             }
-                            if ui.button("⌨ Atajos").clicked() {
-                                action = Some(Action::Command(Command::Shortcuts));
-                            }
-                            if settings.show_fps && snap.fps > 0.0 && ui.available_width() > 52.0 {
-                                ui.weak(format!("{:.0} FPS", snap.fps));
-                            }
-                        });
+                        }
+                        if ui
+                            .selectable_label(arcade, "Arcade")
+                            .on_hover_text("F2")
+                            .clicked()
+                        {
+                            action = Some(Action::Command(Command::View));
+                        }
                     });
                 });
         }
 
-        let cabinet = Color32::from_rgb(
-            settings.arcade_color[0],
-            settings.arcade_color[1],
-            settings.arcade_color[2],
-        );
+        let cabinet = Cabinet::new(settings);
         if arcade && settings.show_arcade_controls {
             egui::Panel::bottom("arcade-control-pad")
                 .resizable(false)
                 .frame(
                     Frame::new()
-                        .fill(cabinet)
+                        .fill(palette.panel)
+                        .stroke(Stroke::new(1.0, palette.line))
                         .inner_margin(egui::Margin::symmetric(16, 8)),
                 )
                 .show(ui, |ui| {
@@ -186,8 +192,8 @@ impl Player {
                         directional_pad(ui, &mut controls);
                         ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                             controls.r = held(ui, "R", 34.0);
-                            controls.a = held(ui, "A", 42.0);
-                            controls.b = held(ui, "B", 42.0);
+                            controls.a = arcade_button(ui, "A", &cabinet);
+                            controls.b = arcade_button(ui, "B", &cabinet);
                             controls.l = held(ui, "L", 34.0);
                             controls.start = held(ui, "Start", 42.0);
                             controls.select = held(ui, "Select", 46.0);
@@ -197,21 +203,18 @@ impl Player {
         }
 
         egui::CentralPanel::default()
-            .frame(Frame::new().fill(if arcade { cabinet } else { palette.well }))
+            .frame(Frame::NONE.fill(if immersive {
+                Color32::BLACK
+            } else if arcade {
+                cabinet.body
+            } else {
+                palette.well
+            }))
             .show(ui, |ui| {
                 let rect = ui.max_rect();
                 let display = if arcade {
-                    let margin = (rect.width() * 0.035).clamp(10.0, 34.0);
-                    let display = rect.shrink(margin);
-                    let stroke = Stroke::new(1.0, Color32::from_black_alpha(120));
-                    ui.painter()
-                        .rect_filled(display.expand(7.0), 15, palette.surface);
-                    ui.painter()
-                        .rect_stroke(display.expand(7.0), 15, stroke, StrokeKind::Inside);
-                    ui.painter()
-                        .rect_filled(display, 9, Color32::from_rgb(15, 14, 21));
-                    display.shrink(8.0)
-                } else if self.zen {
+                    cabinet.mount(ui, rect)
+                } else if immersive {
                     rect
                 } else {
                     rect.shrink(8.0)
@@ -226,7 +229,7 @@ impl Player {
 
     fn paint(&self, ui: &Ui, display: Rect, integer: bool) {
         if self.screens.is_empty() {
-            if !self.zen {
+            if !self.immersive() {
                 ui.painter().text(
                     display.center(),
                     Align2::CENTER_CENTER,
@@ -309,22 +312,35 @@ fn speed_label(speed: u8) -> &'static str {
 }
 
 fn directional_pad(ui: &mut Ui, input: &mut Input) {
-    ui.vertical(|ui| {
-        ui.horizontal(|ui| {
-            ui.add_space(30.0);
-            input.up = held(ui, "▲", 24.0);
-        });
-        ui.horizontal(|ui| {
-            input.left = held(ui, "◀", 24.0);
-            input.down = held(ui, "▼", 24.0);
-            input.right = held(ui, "▶", 24.0);
-        });
+    egui::Grid::new("arcade-direction-pad").show(ui, |ui| {
+        ui.label("");
+        input.up = held(ui, "^", 24.0);
+        ui.end_row();
+        input.left = held(ui, "◀", 24.0);
+        input.down = held(ui, "v", 24.0);
+        input.right = held(ui, "▶", 24.0);
+        ui.end_row();
     });
 }
 
 fn held(ui: &mut Ui, label: &str, width: f32) -> bool {
     ui.add(egui::Button::new(label).min_size(vec2(width, 22.0)))
         .is_pointer_button_down_on()
+}
+
+fn arcade_button(ui: &mut Ui, label: &str, cabinet: &Cabinet) -> bool {
+    ui.add(
+        egui::Button::new(
+            RichText::new(label)
+                .strong()
+                .color(Color32::from_rgb(28, 23, 31)),
+        )
+        .fill(cabinet.accent)
+        .stroke(Stroke::new(1.0, cabinet.trim))
+        .corner_radius(18)
+        .min_size(vec2(36.0, 36.0)),
+    )
+    .is_pointer_button_down_on()
 }
 
 fn resize_edges(ui: &Ui, rect: Rect) {

@@ -1,3 +1,4 @@
+mod arcade;
 mod commands;
 mod covers;
 mod dialogs;
@@ -25,6 +26,7 @@ enum Action {
     Request(Request),
     Dialog(Dialog),
     Grid(bool),
+    ShowFps(bool),
     Remove(String, String),
 }
 
@@ -68,7 +70,8 @@ pub struct Desktop {
     keys: BTreeSet<Key>,
     shift_held: bool,
     shift_was_held: bool,
-    focused: Option<bool>,
+    focus: Option<(bool, bool)>,
+    watching_controllers: bool,
     startup_zen: bool,
     capture: Option<Capture>,
     shutdown_done: bool,
@@ -97,7 +100,8 @@ impl Desktop {
             keys: BTreeSet::new(),
             shift_held: false,
             shift_was_held: false,
-            focused: None,
+            focus: None,
+            watching_controllers: false,
             startup_zen: false,
             capture: None,
             shutdown_done: false,
@@ -208,15 +212,15 @@ impl Desktop {
         }
         let now = Instant::now();
         self.notices.retain(|(_, end)| *end > now);
-        let viewport_focused = ctx.input(|input| input.focused);
-        let focused = viewport_focused
-            && self.dialog.is_none()
-            && self.overlay.is_none()
-            && !self.library_visible;
-        if self.focused != Some(focused) {
-            self.focused = Some(focused);
-            self.send(Request::Focus(focused));
+        let window = ctx.input(|input| input.focused);
+        let blocked = self.dialog.is_some() || self.overlay.is_some() || self.library_visible;
+        if self.focus != Some((window, blocked)) {
             self.clear_keys();
+            if self.services.send(Request::Focus { window, blocked }) {
+                self.focus = Some((window, blocked));
+            } else {
+                ctx.request_repaint();
+            }
         }
     }
 
@@ -236,6 +240,11 @@ impl Desktop {
             Action::Grid(grid) => {
                 let mut settings = self.settings.clone();
                 settings.grid_view = grid;
+                self.apply_settings(ctx, settings);
+            }
+            Action::ShowFps(show_fps) => {
+                let mut settings = self.settings.clone();
+                settings.show_fps = show_fps;
                 self.apply_settings(ctx, settings);
             }
             Action::Remove(id, title) => self.open_overlay(Overlay::Remove { id, title }),
@@ -261,8 +270,10 @@ impl Desktop {
             Command::Folder => self.open_dialog(ctx, Dialog::Folder),
             Command::Library => {
                 self.set_zen(ctx, false);
+                self.set_fullscreen(ctx, false);
                 self.library_visible = true;
-                self.send(Request::Stop);
+                self.clear_keys();
+                self.send(Request::Suspend);
             }
             Command::Resume => {
                 self.library_visible = false;
@@ -275,7 +286,13 @@ impl Desktop {
             }
             Command::View => {
                 self.set_zen(ctx, false);
-                self.player.arcade = !self.player.arcade;
+                let mut settings = self.settings.clone();
+                settings.arcade_mode = !settings.arcade_mode;
+                self.apply_settings(ctx, settings);
+            }
+            Command::Controls => {
+                self.preferences_tab = preferences::Tab::Game;
+                self.open_overlay(Overlay::Settings);
             }
             Command::Save => self.send(Request::SaveState),
             Command::Slot => self.open_overlay(Overlay::Slots),
@@ -287,8 +304,7 @@ impl Desktop {
                 self.set_zen(ctx, true);
             }
             Command::Fullscreen => {
-                self.player.fullscreen = !self.player.fullscreen;
-                ctx.send_viewport_cmd(ViewportCommand::Fullscreen(self.player.fullscreen));
+                self.set_fullscreen(ctx, !self.player.fullscreen);
             }
             Command::Screenshot => self.send(Request::Screenshot),
             Command::Speed => self.send(Request::Speed(if snap.speed == 1 { 2 } else { 1 })),
@@ -333,7 +349,17 @@ impl Desktop {
         }
         self.player.zen = zen;
         ctx.send_viewport_cmd(ViewportCommand::Decorations(!zen));
-        ctx.send_viewport_cmd(ViewportCommand::CursorVisible(!zen));
+        ctx.send_viewport_cmd(ViewportCommand::CursorVisible(!self.player.immersive()));
+    }
+
+    fn set_fullscreen(&mut self, ctx: &Context, fullscreen: bool) {
+        if fullscreen != self.player.fullscreen {
+            self.player.fullscreen = fullscreen;
+            ctx.send_viewport_cmd(ViewportCommand::Fullscreen(fullscreen));
+            ctx.send_viewport_cmd(ViewportCommand::CursorVisible(
+                self.library_visible || !self.player.immersive(),
+            ));
+        }
     }
 
     fn close(&mut self, ctx: &Context) {
@@ -387,6 +413,11 @@ impl Desktop {
         let typing = ctx.egui_wants_keyboard_input() && self.library_visible;
         let chords = pressed_chords(ctx);
         for chord in chords {
+            if chord.key == Key::F11 && chord.mods.is_none() && self.player.fullscreen {
+                consume(ctx, chord);
+                self.set_fullscreen(ctx, false);
+                continue;
+            }
             if chord.key == Key::F10 && chord.mods.is_none() && self.player.zen {
                 consume(ctx, chord);
                 self.set_zen(ctx, false);
@@ -537,7 +568,7 @@ impl Desktop {
                     .first_game_frame
                     .get_or_insert_with(Instant::now)
                     .elapsed()
-                    >= Duration::from_millis(800);
+                    >= Duration::from_millis(1200);
             if ready {
                 if capture.wait_frames == 0 {
                     ctx.send_viewport_cmd(ViewportCommand::Screenshot(egui::UserData::new(
@@ -598,7 +629,18 @@ impl eframe::App for Desktop {
             self.perform(&ctx, &snap, action);
         }
         self.show_overlay(&ctx, &snap);
-        if self.player.zen && self.overlay.is_none() && self.dialog.is_none() {
+        let watching = matches!(self.overlay, Some(Overlay::Settings))
+            && self.preferences_tab == preferences::Tab::Game;
+        if watching != self.watching_controllers
+            && self.services.send(Request::WatchControllers(watching))
+        {
+            self.watching_controllers = watching;
+        }
+        if !self.library_visible
+            && self.player.immersive()
+            && self.overlay.is_none()
+            && self.dialog.is_none()
+        {
             ctx.set_cursor_icon(egui::CursorIcon::None);
         } else if let Some(remaining) = self.show_notice(&ctx) {
             ctx.request_repaint_after(remaining);

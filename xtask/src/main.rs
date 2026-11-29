@@ -27,20 +27,22 @@ fn run() -> Result<()> {
         .parent()
         .expect("workspace root");
     let args = env::args_os().skip(1).collect::<Vec<_>>();
-    let usage = "Usage: xtask <verify|resources|check-resources|check-tag TAG|package-windows EXE ISCC [UPDATER]|package-windows-authenticode EXE ISCC UPDATER SIGNTOOL THUMBPRINT TIMESTAMP_URL|hash-release DIRECTORY|verify-release DIRECTORY|update-manifest DIRECTORY REPOSITORY RFC3339|pages REPOSITORY RELEASE_JSON OUTPUT>";
+    let usage = "Usage: xtask <verify|resources|check-resources|check-tag TAG|package-windows EXE ISCC [UPDATER [OUTPUT]]|package-windows-authenticode EXE ISCC UPDATER SIGNTOOL THUMBPRINT TIMESTAMP_URL|hash-release DIRECTORY|verify-release DIRECTORY|update-manifest DIRECTORY REPOSITORY RFC3339|pages REPOSITORY RELEASE_JSON OUTPUT>";
+    let dist = root.join("dist");
     match args.first().and_then(|arg| arg.to_str()) {
         None | Some("--help" | "-h") => println!("{usage}"),
         Some("resources") if args.len() == 1 => branding::write(root, false)?,
         Some("check-resources") if args.len() == 1 => branding::write(root, true)?,
         Some("verify") if args.len() == 1 => verify(root)?,
         Some("check-tag") if args.len() == 2 => packages::check_tag(string(&args[1])?)?,
-        Some("package-windows") if (3..=4).contains(&args.len()) => {
+        Some("package-windows") if (3..=5).contains(&args.len()) => {
             packages::package_windows(
                 root,
                 Path::new(&args[1]),
                 Path::new(&args[2]),
                 args.get(3).map(Path::new),
                 None,
+                args.get(4).map_or(dist.as_path(), Path::new),
             )?;
         }
         Some("package-windows-authenticode") if args.len() == 7 => {
@@ -55,6 +57,7 @@ fn run() -> Result<()> {
                 Path::new(&args[2]),
                 Some(Path::new(&args[3])),
                 Some(&signing),
+                &dist,
             )?;
         }
         Some("hash-release") if args.len() == 2 => packages::hash_release(Path::new(&args[1]))?,
