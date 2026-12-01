@@ -10,8 +10,8 @@ name = "CrabMon"
 path = "src/main.rs"
 
 [dependencies]
-crabmon-emulation = { path = "../../crates/emulation", version = "=0.1.1" }
-crabmon-update = { path = "../../crates/update", version = "=0.1.1" }
+crabmon-emulation = { path = "../../crates/emulation", version = "=0.1.2" }
+crabmon-update = { path = "../../crates/update", version = "=0.1.2" }
 eframe = { version = "=0.36.2", default-features = false, features = ["accesskit", "default_fonts", "wgpu"] }
 rfd = { version = "=0.17.2", default-features = false }
 image = { version = "=0.25.10", default-features = false, features = ["png", "jpeg"] }
