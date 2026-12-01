@@ -1,0 +1,206 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" width="512" height="512">
+  <defs>
+    <!-- Shell gradient matching CrapSort warm orange-to-red crab -->
+    <linearGradient id="shellGrad" x1="50%" y1="5%" x2="50%" y2="95%">
+      <stop offset="0%" stop-color="#FFB13B"/>
+      <stop offset="48%" stop-color="#FF6624"/>
+      <stop offset="100%" stop-color="#DE351B"/>
+    </linearGradient>
+
+    <!-- Claw gradient -->
+    <linearGradient id="clawGrad" x1="30%" y1="0%" x2="70%" y2="100%">
+      <stop offset="0%" stop-color="#FFA336"/>
+      <stop offset="55%" stop-color="#FF5E22"/>
+      <stop offset="100%" stop-color="#D93218"/>
+    </linearGradient>
+
+    <!-- Belly gradient -->
+    <linearGradient id="bellyGrad" x1="50%" y1="0%" x2="50%" y2="100%">
+      <stop offset="0%" stop-color="#FFCA7A"/>
+      <stop offset="100%" stop-color="#FFA74F"/>
+    </linearGradient>
+
+    <!-- Retro controller body gradient -->
+    <linearGradient id="padGrad" x1="50%" y1="0%" x2="50%" y2="100%">
+      <stop offset="0%" stop-color="#535875"/>
+      <stop offset="35%" stop-color="#3B3F58"/>
+      <stop offset="100%" stop-color="#272A3D"/>
+    </linearGradient>
+
+    <!-- Controller inner plate -->
+    <linearGradient id="padInner" x1="50%" y1="0%" x2="50%" y2="100%">
+      <stop offset="0%" stop-color="#2D3045"/>
+      <stop offset="100%" stop-color="#202233"/>
+    </linearGradient>
+
+    <!-- Button red/coral gradient -->
+    <linearGradient id="btnRed" x1="30%" y1="15%" x2="70%" y2="90%">
+      <stop offset="0%" stop-color="#FF6B5B"/>
+      <stop offset="100%" stop-color="#D92638"/>
+    </linearGradient>
+
+    <!-- Button cyan gradient -->
+    <linearGradient id="btnCyan" x1="30%" y1="15%" x2="70%" y2="90%">
+      <stop offset="0%" stop-color="#5CEEFF"/>
+      <stop offset="100%" stop-color="#14B8D4"/>
+    </linearGradient>
+
+    <!-- Clip for belly inside shell -->
+    <clipPath id="shellClip">
+      <path d="M 104 268 C 102 166, 168 118, 256 118 C 344 118, 410 166, 408 268 C 406 332, 344 366, 256 366 C 168 366, 106 332, 104 268 Z"/>
+    </clipPath>
+  </defs>
+
+  <!-- Sparkles around the crab (matching CrapSort style) -->
+  <g stroke="#3B110B" stroke-width="5.5" stroke-linejoin="round">
+    <!-- Top-left orange star -->
+    <path d="M 96 74 Q 100 94 120 98 Q 100 102 96 122 Q 92 102 72 98 Q 92 94 96 74 Z" fill="#FF9F2E"/>
+    <!-- Top-right cyan star -->
+    <path d="M 418 82 Q 421 97 436 100 Q 421 103 418 118 Q 415 103 400 100 Q 415 97 418 82 Z" fill="#2EE6FF"/>
+    <!-- Mid-left small cyan star -->
+    <path d="M 52 214 Q 54 224 64 226 Q 54 228 52 238 Q 50 228 40 226 Q 50 224 52 214 Z" fill="#2EE6FF"/>
+    <!-- Mid-right orange star -->
+    <path d="M 460 228 Q 463 241 476 244 Q 463 247 460 260 Q 457 247 444 244 Q 457 241 460 228 Z" fill="#FF9F2E"/>
+    <!-- Bottom-left tiny orange dot/spark -->
+    <circle cx="84" cy="426" r="7.5" fill="#FF9F2E"/>
+    <!-- Bottom-right tiny cyan dot/spark -->
+    <circle cx="430" cy="422" r="7" fill="#2EE6FF"/>
+  </g>
+
+  <!-- Back legs (left & right) -->
+  <g stroke="#3B110B" stroke-width="11" stroke-linecap="round" stroke-linejoin="round">
+    <!-- Left legs -->
+    <path d="M 134 318 C 94 328, 70 356, 62 392 C 74 396, 86 388, 96 368 C 106 350, 122 344, 146 338 Z" fill="url(#clawGrad)"/>
+    <path d="M 154 340 C 122 356, 102 386, 98 418 C 110 420, 122 410, 130 390 C 138 372, 152 362, 170 356 Z" fill="url(#clawGrad)"/>
+    <!-- Right legs -->
+    <path d="M 378 318 C 418 328, 442 356, 450 392 C 438 396, 426 388, 416 368 C 406 350, 390 344, 366 338 Z" fill="url(#clawGrad)"/>
+    <path d="M 358 340 C 390 356, 410 386, 414 418 C 402 420, 390 410, 382 390 C 374 372, 360 362, 342 356 Z" fill="url(#clawGrad)"/>
+  </g>
+
+  <!-- Crab arms connecting body to claws -->
+  <g stroke="#3B110B" stroke-width="11" stroke-linecap="round" stroke-linejoin="round">
+    <path d="M 122 258 C 82 260, 62 292, 78 326 C 92 350, 118 352, 136 338 C 126 318, 124 294, 134 278 Z" fill="url(#clawGrad)"/>
+    <path d="M 390 258 C 430 260, 450 292, 434 326 C 420 350, 394 352, 376 338 C 386 318, 388 294, 378 278 Z" fill="url(#clawGrad)"/>
+  </g>
+
+  <!-- Serrated shell crest (Ferris-style spikes along the top dome) -->
+  <path d="
+    M 114 218
+    L 98 192 L 128 184
+    L 120 156 L 152 156
+    L 152 126 L 184 134
+    L 194 106 L 224 122
+    L 242 96 L 256 116
+    L 270 96 L 288 122
+    L 318 106 L 328 134
+    L 360 126 L 360 156
+    L 392 156 L 384 184
+    L 414 192 L 398 218
+    Z"
+    fill="#E84A1E" stroke="#3B110B" stroke-width="11" stroke-linejoin="round" stroke-linecap="round"/>
+
+  <!-- Main crab shell body -->
+  <path d="M 104 268 C 102 166, 168 118, 256 118 C 344 118, 410 166, 408 268 C 406 332, 344 366, 256 366 C 168 366, 106 332, 104 268 Z"
+        fill="url(#shellGrad)" stroke="#3B110B" stroke-width="12" stroke-linejoin="round"/>
+
+  <!-- Soft top highlight on shell -->
+  <path d="M 158 164 C 192 138, 228 132, 256 132 C 284 132, 320 138, 354 164"
+        fill="none" stroke="#FFD073" stroke-width="9" stroke-linecap="round" opacity="0.65"/>
+
+  <!-- Warm belly patch clipped inside shell -->
+  <g clip-path="url(#shellClip)">
+    <ellipse cx="256" cy="364" rx="116" ry="74" fill="url(#bellyGrad)"/>
+  </g>
+
+  <!-- Re-stroke shell bottom outline so belly stays crisp inside -->
+  <path d="M 104 268 C 102 166, 168 118, 256 118 C 344 118, 410 166, 408 268 C 406 332, 344 366, 256 366 C 168 366, 106 332, 104 268 Z"
+        fill="none" stroke="#3B110B" stroke-width="12" stroke-linejoin="round"/>
+
+  <!-- Cute kawaii face -->
+  <g>
+    <!-- Rosy cheeks -->
+    <ellipse cx="158" cy="264" rx="22" ry="12" fill="#FF8C78" opacity="0.72"/>
+    <ellipse cx="354" cy="264" rx="22" ry="12" fill="#FF8C78" opacity="0.72"/>
+
+    <!-- Left eye -->
+    <ellipse cx="198" cy="222" rx="24" ry="30" fill="#3B110B"/>
+    <ellipse cx="190" cy="211" rx="8.5" ry="11" fill="#FFFFFF" transform="rotate(-12 190 211)"/>
+    <circle cx="207" cy="234" r="4.5" fill="#FFFFFF"/>
+
+    <!-- Right eye -->
+    <ellipse cx="314" cy="222" rx="24" ry="30" fill="#3B110B"/>
+    <ellipse cx="306" cy="211" rx="8.5" ry="11" fill="#FFFFFF" transform="rotate(-12 306 211)"/>
+    <circle cx="323" cy="234" r="4.5" fill="#FFFFFF"/>
+
+    <!-- Happy open smile -->
+    <path d="M 224 252 Q 256 258 288 252 C 288 282, 274 294, 256 294 C 238 294, 224 282, 224 252 Z"
+          fill="#3B110B" stroke="#3B110B" stroke-width="6" stroke-linejoin="round"/>
+    <!-- Cute tongue -->
+    <path d="M 237 278 Q 256 266 275 278 C 270 288, 263 291, 256 291 C 249 291, 242 288, 237 278 Z"
+          fill="#FF6F7D"/>
+  </g>
+
+  <!-- Retro Game Controller held in front -->
+  <g>
+    <!-- Shoulder L / R bumpers -->
+    <rect x="148" y="302" width="54" height="22" rx="9" fill="#686F94" stroke="#3B110B" stroke-width="9"/>
+    <rect x="310" y="302" width="54" height="22" rx="9" fill="#686F94" stroke="#3B110B" stroke-width="9"/>
+
+    <!-- Main controller body (classic pill-grip retro gamepad) -->
+    <path d="
+      M 164 314
+      L 348 314
+      C 386 314, 412 342, 412 378
+      C 412 414, 384 440, 350 440
+      C 326 440, 310 426, 294 420
+      L 218 420
+      C 202 426, 186 440, 162 440
+      C 128 440, 100 414, 100 378
+      C 100 342, 126 314, 164 314 Z"
+      fill="url(#padGrad)" stroke="#3B110B" stroke-width="11" stroke-linejoin="round"/>
+
+    <!-- Subtle top bevel highlight on controller -->
+    <path d="M 166 325 L 346 325" stroke="#7A81A8" stroke-width="5" stroke-linecap="round" opacity="0.65"/>
+
+    <!-- Inner recessed center plate -->
+    <rect x="192" y="336" width="128" height="66" rx="14" fill="url(#padInner)" stroke="#1C1E2E" stroke-width="4"/>
+
+    <!-- Classic D-Pad (left side) -->
+    <g transform="translate(154, 376)">
+      <path d="M -11 -27 L 11 -27 L 11 -11 L 27 -11 L 27 11 L 11 11 L 11 27 L -11 27 L -11 11 L -27 11 L -27 -11 L -11 -11 Z"
+            fill="#E2E6F3" stroke="#3B110B" stroke-width="7.5" stroke-linejoin="round"/>
+      <circle cx="0" cy="0" r="5.5" fill="#B8C0D9"/>
+    </g>
+
+    <!-- Select & Start angled pills (center) -->
+    <g stroke="#3B110B" stroke-width="4.5" stroke-linecap="round">
+      <rect x="218" y="370" width="26" height="11" rx="5.5" fill="#8E96B8" transform="rotate(-24 231 375)"/>
+      <rect x="264" y="370" width="26" height="11" rx="5.5" fill="#8E96B8" transform="rotate(-24 277 375)"/>
+    </g>
+
+    <!-- Action buttons A & B (right side) -->
+    <g stroke="#3B110B" stroke-width="7">
+      <!-- B button (lower-left) -->
+      <circle cx="332" cy="388" r="16" fill="url(#btnCyan)"/>
+      <circle cx="327" cy="383" r="4.5" fill="#FFFFFF" stroke="none" opacity="0.8"/>
+      <!-- A button (upper-right) -->
+      <circle cx="366" cy="364" r="16" fill="url(#btnRed)"/>
+      <circle cx="361" cy="359" r="4.5" fill="#FFFFFF" stroke="none" opacity="0.8"/>
+    </g>
+  </g>
+
+  <!-- Claws gripping the left and right edges of the controller -->
+  <g stroke="#3B110B" stroke-width="11" stroke-linecap="round" stroke-linejoin="round">
+    <!-- Left claw wrapping around left handle -->
+    <path d="M 86 300 C 66 320, 68 364, 92 390 C 110 410, 134 406, 138 386 C 141 371, 126 364, 114 360 C 110 344, 118 332, 134 328 C 132 308, 108 286, 86 300 Z"
+          fill="url(#clawGrad)"/>
+    <!-- Highlight on left claw -->
+    <path d="M 86 320 C 80 336, 82 356, 94 370" fill="none" stroke="#FFD073" stroke-width="6" opacity="0.65"/>
+
+    <!-- Right claw wrapping around right handle -->
+    <path d="M 426 300 C 446 320, 444 364, 420 390 C 402 410, 378 406, 374 386 C 371 371, 386 364, 398 360 C 402 344, 394 332, 378 328 C 380 308, 404 286, 426 300 Z"
+          fill="url(#clawGrad)"/>
+    <!-- Highlight on right claw -->
+    <path d="M 426 320 C 432 336, 430 356, 418 370" fill="none" stroke="#FFD073" stroke-width="6" opacity="0.65"/>
+  </g>
+</svg>

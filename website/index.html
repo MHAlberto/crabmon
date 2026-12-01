@@ -1,20 +1,74 @@
     <section class="shell intro" id="inicio">
-      <div>
+      <div class="intro-copy">
+        <a class="release-pill" href="versiones/">CrabMon · 100% Rust · Windows x64</a>
         <h1>Open. Play.<br>Nothing else.</h1>
-        <p>Una biblioteca local para tus cartuchos de Game Boy, Game Boy Color y Game Boy Advance.</p>
-        <a class="button" id="descargas" href="descargas/">Ver descargas</a>
+        <p>Emulador nativo con biblioteca local para tus cartuchos de <strong>Game Boy</strong>, <strong>Game Boy Color</strong> y <strong>Game Boy Advance</strong>. Sin cuenta, sin telemetría y listo sin conexión.</p>
+        <div class="hero-actions">
+          <a class="button" id="descargas" href="descargas/">Ver descargas</a>
+          <a class="button button-outline" href="guia/">Explorar guía</a>
+        </div>
+        <div class="systems" aria-label="Sistemas compatibles">
+          <span class="sys-pill">Game Boy</span>
+          <span class="sys-pill">Game Boy Color</span>
+          <span class="sys-pill">Game Boy Advance</span>
+        </div>
       </div>
-      <div class="systems" aria-label="Sistemas">
-        <span>Game Boy</span><span>Game Boy Color</span><span>Game Boy Advance</span>
+      <div class="hero-visual">
+        <div class="mascot-stage">
+          <img class="mascot-hero" src="assets/crabmon-mascot.png" alt="Mascota de CrabMon: un cangrejo rojo sosteniendo un mando retro" width="320" height="320">
+        </div>
+        <div class="spec-card" aria-label="Resumen técnico">
+          <div class="spec-bar">
+            <span>CRABMON // NATIVO EN RUST</span>
+            <span class="spec-badge">OFFLINE-FIRST</span>
+          </div>
+          <div class="spec-row"><span>Modos</span><strong>Biblioteca · Arcade · Zen</strong></div>
+          <div class="spec-row"><span>Guardados</span><strong>Batería + 9 ranuras (F5/F8)</strong></div>
+          <div class="spec-row"><span>Entrada</span><strong>Teclado + Mandos Windows</strong></div>
+        </div>
       </div>
     </section>
-    <figure class="shell capture">
-      <img src="assets/reproductor.png" alt="Reproductor real de CrabMon en Windows ejecutando un cartucho sintético de Game Boy Advance" width="1120" height="740">
-      <figcaption>El reproductor de CrabMon ejecutando su cartucho sintético de Game Boy Advance.</figcaption>
-    </figure>
-    <ul class="shell home-links" aria-label="Explorar el sitio">
-      <li id="documentacion"><a href="guia/">Guía de uso</a><p>Importación, guardados y atajos.</p></li>
-      <li id="compatibilidad"><a href="compatibilidad/">Compatibilidad</a><p>Sistemas y pruebas disponibles.</p></li>
-      <li id="changelog"><a href="versiones/">Historial de versiones</a><p>Cambios y publicaciones oficiales.</p></li>
-      <li><a href="hoja-de-ruta/">Hoja de ruta</a><p>Hitos hasta la versión 1.0.0.</p></li>
-    </ul>
+
+    <section class="shell showcase">
+      <figure class="capture">
+        <img src="assets/reproductor.png" alt="Reproductor real de CrabMon en Windows ejecutando un cartucho sintético de Game Boy Advance" width="1120" height="740">
+        <figcaption>El reproductor de CrabMon ejecutando su cartucho sintético de Game Boy Advance.</figcaption>
+      </figure>
+    </section>
+
+    <section class="shell explore-section">
+      <ul class="home-links" aria-label="Explorar el sitio">
+        <li id="documentacion">
+          <a class="nav-card" href="guia/">
+            <span class="card-kicker">01 // GUÍA</span>
+            <strong>Guía de uso</strong>
+            <p>Importación de ROMs, mandos, modo Arcade, Zen y atajos.</p>
+            <span class="card-cta">Leer guía →</span>
+          </a>
+        </li>
+        <li id="compatibilidad">
+          <a class="nav-card" href="compatibilidad/">
+            <span class="card-kicker">02 // SISTEMAS</span>
+            <strong>Compatibilidad</strong>
+            <p>Sistemas probados con cartuchos sintéticos y estado actual.</p>
+            <span class="card-cta">Ver matriz →</span>
+          </a>
+        </li>
+        <li id="changelog">
+          <a class="nav-card" href="versiones/">
+            <span class="card-kicker">03 // HISTORIAL</span>
+            <strong>Historial de versiones</strong>
+            <p>Cambios verificados y publicaciones oficiales en GitHub.</p>
+            <span class="card-cta">Ver versiones →</span>
+          </a>
+        </li>
+        <li>
+          <a class="nav-card" href="hoja-de-ruta/">
+            <span class="card-kicker">04 // ROADMAP</span>
+            <strong>Hoja de ruta</strong>
+            <p>Hitos técnicos y validaciones camino a la versión 1.0.0.</p>
+            <span class="card-cta">Ver hoja de ruta →</span>
+          </a>
+        </li>
+      </ul>
+    </section>

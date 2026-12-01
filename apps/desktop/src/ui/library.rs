@@ -42,20 +42,23 @@ impl Library {
         }
         Frame::new()
             .fill(palette.panel)
-            .inner_margin(egui::Margin::symmetric(20, 9))
+            .stroke(Stroke::new(1.0, palette.line))
+            .inner_margin(egui::Margin::symmetric(20, 10))
             .show(ui, |ui| {
                 ui.horizontal_wrapped(|ui| {
                     style::wordmark(ui, self.logo.as_ref());
-                    for (label, command) in [
-                        ("Controles", Command::Controls),
-                        ("Atajos", Command::Shortcuts),
-                        ("Configuración", Command::Settings),
-                        ("Buscar actualizaciones", Command::Updates),
-                    ] {
-                        if ui.button(label).clicked() {
-                            action = Some(Action::Command(command));
+                    ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                        for (label, command) in [
+                            ("Buscar actualizaciones", Command::Updates),
+                            ("Configuración", Command::Settings),
+                            ("Atajos", Command::Shortcuts),
+                            ("Controles", Command::Controls),
+                        ] {
+                            if ui.button(label).clicked() {
+                                action = Some(Action::Command(command));
+                            }
                         }
-                    }
+                    });
                 });
             });
         ui.spacing_mut().item_spacing.y = 0.0;
@@ -199,11 +202,11 @@ impl Library {
                 if settings.grid_view {
                     let available = ui.available_width();
                     let gap = ui.spacing().item_spacing.x;
-                    let columns = (((available + gap) / 186.0).floor() as usize).max(1);
+                    let columns = (((available + gap) / 196.0).floor() as usize).max(1);
                     let width = (available - (columns - 1) as f32 * gap) / columns as f32;
                     ScrollArea::vertical().id_salt("games-grid").show_rows(
                         ui,
-                        154.0,
+                        164.0,
                         entries.len().div_ceil(columns),
                         |ui, rows| {
                             for row in rows {
@@ -276,19 +279,29 @@ impl Library {
 
     fn empty(&self, ui: &mut Ui, busy: bool) -> Option<Action> {
         let mut action = None;
-        ui.add_space((ui.available_height() * 0.21).clamp(4.0, 104.0));
+        ui.add_space((ui.available_height() * 0.16).clamp(8.0, 96.0));
         ui.vertical_centered(|ui| {
             let palette = style::colors(ui);
-            let (rect, _) = ui.allocate_exact_size(vec2(92.0, 74.0), Sense::hover());
-            cartridge(ui, rect, None, palette);
-            ui.add_space(7.0);
+            if let Some(texture) = self.logo.as_ref() {
+                let (rect, _) = ui.allocate_exact_size(vec2(104.0, 104.0), Sense::hover());
+                ui.painter().image(
+                    texture.id(),
+                    rect,
+                    Rect::from_min_max(egui::pos2(0.0, 0.0), egui::pos2(1.0, 1.0)),
+                    egui::Color32::WHITE,
+                );
+            } else {
+                let (rect, _) = ui.allocate_exact_size(vec2(92.0, 74.0), Sense::hover());
+                cartridge(ui, rect, None, palette.accent, palette);
+            }
+            ui.add_space(10.0);
             ui.label(
                 RichText::new("Tu colección empieza aquí")
-                    .size(21.0)
+                    .size(22.0)
                     .strong(),
             );
             ui.weak("Abre una ROM o arrastra aquí tus archivos .gb, .gbc y .gba.");
-            ui.add_space(4.0);
+            ui.add_space(8.0);
             if ui
                 .add_enabled(!busy, egui::Button::new("Importar una carpeta"))
                 .clicked()
@@ -352,26 +365,24 @@ fn game_actions(ui: &mut Ui, entry: &Entry, response: &Response, enabled: bool) 
 
 fn tile(ui: &mut Ui, entry: &Entry, width: f32, cover: Option<&egui::TextureHandle>) -> Response {
     let palette = style::colors(ui);
-    let (rect, response) = ui.allocate_exact_size(vec2(width, 154.0), Sense::click());
+    let system_color = style::console_color(palette, entry.console);
+    let system_tag = style::console_tag(entry.console);
+    let (rect, response) = ui.allocate_exact_size(vec2(width, 164.0), Sense::click());
     response.widget_info(|| WidgetInfo::labeled(WidgetType::Button, ui.is_enabled(), &entry.title));
     let selected = response.hovered() || response.has_focus();
-    ui.painter().rect_filled(rect, 9, palette.panel);
+    ui.painter().rect_filled(rect, 11, palette.panel);
     ui.painter().rect_stroke(
         rect,
-        9,
+        11,
         Stroke::new(
-            1.0,
-            if selected {
-                palette.accent
-            } else {
-                palette.line
-            },
+            if selected { 1.5 } else { 1.0 },
+            if selected { palette.crab } else { palette.line },
         ),
         StrokeKind::Inside,
     );
 
-    let artwork = Rect::from_min_size(rect.min + vec2(6.0, 6.0), vec2(rect.width() - 12.0, 90.0));
-    ui.painter().rect_filled(artwork, 6, palette.well);
+    let artwork = Rect::from_min_size(rect.min + vec2(7.0, 7.0), vec2(rect.width() - 14.0, 96.0));
+    ui.painter().rect_filled(artwork, 7, palette.well);
     if let Some(texture) = cover {
         let source = texture.size_vec2();
         let scale = (artwork.width() / source.x).min(artwork.height() / source.y);
@@ -383,26 +394,34 @@ fn tile(ui: &mut Ui, entry: &Entry, width: f32, cover: Option<&egui::TextureHand
             egui::Color32::WHITE,
         );
     } else {
-        let cart = Rect::from_center_size(artwork.center(), vec2(68.0, 53.0));
-        let system = match entry.console {
-            Console::Gb => "GB",
-            Console::Gbc => "GBC",
-            Console::Gba => "GBA",
-            _ => "",
-        };
-        cartridge(ui, cart, Some(system), palette);
+        let cart = Rect::from_center_size(artwork.center(), vec2(74.0, 56.0));
+        cartridge(ui, cart, Some(system_tag), system_color, palette);
     }
 
+    // Console pill badge in top-left corner of artwork
+    let badge_w = if system_tag.len() >= 3 { 36.0 } else { 28.0 };
+    let badge = Rect::from_min_size(artwork.min + vec2(7.0, 7.0), vec2(badge_w, 18.0));
+    ui.painter().rect_filled(badge, 5, palette.panel);
+    ui.painter()
+        .rect_stroke(badge, 5, Stroke::new(1.0, system_color), StrokeKind::Inside);
+    ui.painter().text(
+        badge.center(),
+        Align2::CENTER_CENTER,
+        system_tag,
+        FontId::monospace(10.5),
+        system_color,
+    );
+
     let title = Rect::from_min_max(
-        rect.min + vec2(12.0, 102.0),
-        rect.right_bottom() - vec2(10.0, 33.0),
+        rect.min + vec2(12.0, 109.0),
+        rect.right_bottom() - vec2(10.0, 34.0),
     );
     ui.scope_builder(egui::UiBuilder::new().max_rect(title), |ui| {
         ui.set_clip_rect(title);
         ui.add(egui::Label::new(RichText::new(&entry.title).strong()).truncate());
     });
     let system = match entry.generation {
-        Some(generation) => format!("{} / Gen. {generation}", entry.console),
+        Some(generation) => format!("{} · Gen. {generation}", entry.console),
         None => entry.console.to_string(),
     };
     ui.painter_at(rect.shrink(7.0)).text(
@@ -414,37 +433,45 @@ fn tile(ui: &mut Ui, entry: &Entry, width: f32, cover: Option<&egui::TextureHand
     );
     if entry.favorite {
         ui.painter()
-            .circle_filled(artwork.right_top() + vec2(-10.0, 10.0), 3.0, palette.accent);
+            .circle_filled(artwork.right_top() + vec2(-11.0, 11.0), 4.0, palette.crab);
     }
     response
 }
 
-fn cartridge(ui: &Ui, rect: Rect, system: Option<&str>, palette: style::Palette) {
+fn cartridge(
+    ui: &Ui,
+    rect: Rect,
+    system: Option<&str>,
+    tint: egui::Color32,
+    palette: style::Palette,
+) {
     let painter = ui.painter();
     painter.rect_filled(rect, 9, palette.surface);
     painter.rect_stroke(rect, 9, Stroke::new(1.0, palette.line), StrokeKind::Inside);
-    let label = Rect::from_min_max(rect.min + vec2(8.0, 7.0), rect.max - vec2(8.0, 12.0));
-    painter.rect_filled(label, 4, palette.well);
+    let stripe = Rect::from_min_size(rect.min + vec2(10.0, 3.0), vec2(rect.width() - 20.0, 3.0));
+    painter.rect_filled(stripe, 2, tint);
+    let label = Rect::from_min_max(rect.min + vec2(8.0, 9.0), rect.max - vec2(8.0, 12.0));
+    painter.rect_filled(label, 5, palette.well);
     match system {
         Some(system) => {
             painter.text(
                 label.center(),
                 Align2::CENTER_CENTER,
                 system,
-                FontId::monospace(13.0),
-                palette.accent,
+                FontId::monospace(13.5),
+                tint,
             );
         }
         None => style::mark(
             painter,
             Rect::from_center_size(label.center(), vec2(30.0, 30.0)),
-            palette.accent,
+            tint,
         ),
     }
     for index in 0..5 {
-        let pin = rect.center_bottom() + vec2((index as f32 - 2.0) * 5.0, -5.0);
+        let pin = rect.center_bottom() + vec2((index as f32 - 2.0) * 5.5, -5.0);
         painter.rect_filled(
-            Rect::from_center_size(pin, vec2(2.0, 2.0)),
+            Rect::from_center_size(pin, vec2(2.5, 2.5)),
             1,
             palette.quiet,
         );

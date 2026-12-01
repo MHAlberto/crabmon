@@ -107,7 +107,8 @@ impl Player {
                 .frame(
                     Frame::new()
                         .fill(palette.panel)
-                        .inner_margin(egui::Margin::symmetric(12, 8)),
+                        .stroke(Stroke::new(1.0, palette.line))
+                        .inner_margin(egui::Margin::symmetric(14, 9)),
                 )
                 .show(ui, |ui| {
                     ui.horizontal_wrapped(|ui| {
@@ -117,12 +118,19 @@ impl Player {
                         if let Some(game) = &snap.playing {
                             let width = (ui.available_width() * 0.20).clamp(80.0, 150.0);
                             let name = game.path.file_name().unwrap_or_default().to_string_lossy();
+                            let tag_color = style::console_color(palette, game.console);
                             ui.add_sized(
                                 [width, 29.0],
                                 egui::Label::new(RichText::new(&game.title).strong()).truncate(),
                             )
                             .on_hover_text(format!("{}\n{} · {name}", game.title, game.console));
-                            ui.weak(game.console.to_string());
+                            ui.label(
+                                RichText::new(style::console_tag(game.console))
+                                    .monospace()
+                                    .strong()
+                                    .size(12.0)
+                                    .color(tag_color),
+                            );
                         }
                         if settings.show_fps {
                             let label = if snap.paused || snap.fps <= 0.0 {

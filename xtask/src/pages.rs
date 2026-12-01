@@ -148,6 +148,14 @@ pub(crate) fn build(root: &Path, repository: &str, release: &Path, output: &Path
         root.join("assets/branding/crabmon.png"),
         assets.join("crabmon.png"),
     )?;
+    fs::copy(
+        root.join("assets/branding/crabmon-mascot.png"),
+        assets.join("crabmon-mascot.png"),
+    )?;
+    fs::copy(
+        root.join("packaging/windows/crabmon.ico"),
+        output.join("favicon.ico"),
+    )?;
     for page in PAGES {
         let relative = Path::new(page.directory).join("index.html");
         let mut content =
