@@ -1,17 +1,17 @@
 :root {
   color-scheme: dark light;
-  --paper: #161422;
-  --panel: #201d31;
-  --panel-elev: #28243d;
-  --rule: #3d3756;
-  --ink: #f6f3fc;
-  --muted: #bcb5d1;
-  --accent: #cbbaef;
-  --crab: #ff6b35;
-  --crab-soft: rgba(255, 107, 53, 0.16);
-  --cyan: #2ee6ff;
-  --button-ink: #1a1226;
-  --shadow: 0 18px 42px rgba(7, 5, 16, 0.45);
+  --paper: #191c21;
+  --panel: #22262c;
+  --panel-elev: #2b3038;
+  --rule: #363c45;
+  --ink: #f1f4f9;
+  --muted: #a0a8b5;
+  --accent: #97b8e9;
+  --crab: #f06a3c;
+  --crab-soft: rgba(240, 106, 60, 0.14);
+  --cyan: #5cc6e0;
+  --button-ink: #131820;
+  --shadow: 0 16px 36px rgba(9, 11, 15, 0.42);
   font-family: "Segoe UI", system-ui, -apple-system, sans-serif;
   background: var(--paper);
   color: var(--ink);
@@ -19,35 +19,35 @@
 
 @media (prefers-color-scheme: light) {
   :root:not([data-theme="dark"]) {
-    --paper: #f7f4fc;
-    --panel: #ffffff;
-    --panel-elev: #efe9fa;
-    --rule: #d9cfe9;
-    --ink: #221c35;
-    --muted: #5b5172;
-    --accent: #5a3a91;
-    --crab: #e04f1e;
-    --crab-soft: rgba(224, 79, 30, 0.12);
-    --cyan: #0891b2;
+    --paper: #eaecef;
+    --panel: #fafafb;
+    --panel-elev: #f0f2f5;
+    --rule: #dadee3;
+    --ink: #1f242d;
+    --muted: #6d7582;
+    --accent: #355d9d;
+    --crab: #d64d20;
+    --crab-soft: rgba(214, 77, 32, 0.10);
+    --cyan: #0e7490;
     --button-ink: #ffffff;
-    --shadow: 0 14px 32px rgba(38, 28, 66, 0.1);
+    --shadow: 0 12px 28px rgba(31, 36, 45, 0.08);
   }
 }
 
 :root[data-theme="light"] {
   color-scheme: light;
-  --paper: #f7f4fc;
-  --panel: #ffffff;
-  --panel-elev: #efe9fa;
-  --rule: #d9cfe9;
-  --ink: #221c35;
-  --muted: #5b5172;
-  --accent: #5a3a91;
-  --crab: #e04f1e;
-  --crab-soft: rgba(224, 79, 30, 0.12);
-  --cyan: #0891b2;
+  --paper: #eaecef;
+  --panel: #fafafb;
+  --panel-elev: #f0f2f5;
+  --rule: #dadee3;
+  --ink: #1f242d;
+  --muted: #6d7582;
+  --accent: #355d9d;
+  --crab: #d64d20;
+  --crab-soft: rgba(214, 77, 32, 0.10);
+  --cyan: #0e7490;
   --button-ink: #ffffff;
-  --shadow: 0 14px 32px rgba(38, 28, 66, 0.1);
+  --shadow: 0 12px 28px rgba(31, 36, 45, 0.08);
 }
 
 :root[data-theme="dark"] {

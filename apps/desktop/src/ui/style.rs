@@ -13,8 +13,8 @@ pub(super) struct Palette {
     pub ink: Color32,
     pub quiet: Color32,
     pub accent: Color32,
+    pub on_accent: Color32,
     pub crab: Color32,
-    pub on_crab: Color32,
     pub well: Color32,
     pub gb: Color32,
     pub gbc: Color32,
@@ -22,35 +22,35 @@ pub(super) struct Palette {
 }
 
 const DARK: Palette = Palette {
-    canvas: Color32::from_rgb(22, 20, 34),
-    panel: Color32::from_rgb(31, 28, 47),
-    surface: Color32::from_rgb(41, 37, 61),
-    line: Color32::from_rgb(63, 57, 88),
-    ink: Color32::from_rgb(246, 243, 252),
-    quiet: Color32::from_rgb(184, 177, 205),
-    accent: Color32::from_rgb(203, 186, 239),
-    crab: Color32::from_rgb(255, 107, 53),
-    on_crab: Color32::WHITE,
-    well: Color32::from_rgb(15, 13, 24),
-    gb: Color32::from_rgb(142, 214, 114),
-    gbc: Color32::from_rgb(76, 217, 245),
-    gba: Color32::from_rgb(193, 172, 255),
+    canvas: Color32::from_rgb(25, 28, 33),
+    panel: Color32::from_rgb(34, 38, 44),
+    surface: Color32::from_rgb(43, 48, 56),
+    line: Color32::from_rgb(54, 60, 69),
+    ink: Color32::from_rgb(241, 244, 249),
+    quiet: Color32::from_rgb(160, 168, 181),
+    accent: Color32::from_rgb(151, 184, 233),
+    on_accent: Color32::from_rgb(19, 24, 32),
+    crab: Color32::from_rgb(240, 106, 60),
+    well: Color32::from_rgb(20, 23, 28),
+    gb: Color32::from_rgb(138, 201, 126),
+    gbc: Color32::from_rgb(92, 198, 224),
+    gba: Color32::from_rgb(151, 184, 233),
 };
 
 const LIGHT: Palette = Palette {
-    canvas: Color32::from_rgb(247, 244, 252),
-    panel: Color32::from_rgb(255, 255, 255),
-    surface: Color32::from_rgb(239, 233, 250),
-    line: Color32::from_rgb(217, 207, 233),
-    ink: Color32::from_rgb(34, 28, 53),
-    quiet: Color32::from_rgb(91, 81, 114),
-    accent: Color32::from_rgb(90, 58, 145),
-    crab: Color32::from_rgb(224, 79, 30),
-    on_crab: Color32::WHITE,
-    well: Color32::from_rgb(232, 225, 243),
-    gb: Color32::from_rgb(48, 128, 42),
-    gbc: Color32::from_rgb(14, 126, 156),
-    gba: Color32::from_rgb(96, 62, 168),
+    canvas: Color32::from_rgb(234, 236, 239),
+    panel: Color32::from_rgb(250, 250, 251),
+    surface: Color32::from_rgb(240, 242, 245),
+    line: Color32::from_rgb(218, 222, 227),
+    ink: Color32::from_rgb(31, 36, 45),
+    quiet: Color32::from_rgb(109, 117, 130),
+    accent: Color32::from_rgb(53, 93, 157),
+    on_accent: Color32::WHITE,
+    crab: Color32::from_rgb(214, 77, 32),
+    well: Color32::from_rgb(228, 231, 236),
+    gb: Color32::from_rgb(46, 125, 50),
+    gbc: Color32::from_rgb(14, 116, 144),
+    gba: Color32::from_rgb(53, 93, 157),
 };
 
 pub(super) fn colors(ui: &Ui) -> Palette {
@@ -84,40 +84,41 @@ pub(super) fn install(ctx: &egui::Context) {
         v.panel_fill = palette.canvas;
         v.window_fill = palette.panel;
         v.window_stroke = Stroke::new(1.0, palette.line);
-        v.window_corner_radius = CornerRadius::same(12);
+        v.window_corner_radius = CornerRadius::same(10);
         v.menu_corner_radius = CornerRadius::same(8);
         v.faint_bg_color = palette.panel;
         v.extreme_bg_color = palette.well;
         v.text_edit_bg_color = Some(palette.panel);
         v.code_bg_color = palette.surface;
         v.hyperlink_color = palette.accent;
-        v.selection.bg_fill = palette.surface;
-        v.selection.stroke = Stroke::new(1.0, palette.crab);
+        v.selection.bg_fill = palette.accent.gamma_multiply(0.22);
+        v.selection.stroke = Stroke::new(1.0, palette.accent);
         v.widgets.noninteractive.bg_stroke = Stroke::new(1.0, palette.line);
         v.widgets.noninteractive.fg_stroke = Stroke::new(1.0, palette.quiet);
         for (widget, fill, border) in [
             (&mut v.widgets.inactive, palette.surface, palette.line),
-            (&mut v.widgets.hovered, palette.panel, palette.crab),
-            (&mut v.widgets.active, palette.surface, palette.crab),
+            (&mut v.widgets.hovered, palette.panel, palette.accent),
+            (&mut v.widgets.active, palette.surface, palette.accent),
             (&mut v.widgets.open, palette.surface, palette.accent),
         ] {
             widget.weak_bg_fill = fill;
             widget.bg_fill = fill;
             widget.bg_stroke = Stroke::new(1.0, border);
             widget.fg_stroke = Stroke::new(1.0, palette.ink);
-            widget.corner_radius = CornerRadius::same(7);
+            widget.corner_radius = CornerRadius::same(6);
             widget.expansion = 0.0;
         }
-        style.spacing.item_spacing = Vec2::new(9.0, 8.0);
-        style.spacing.button_padding = Vec2::new(11.0, 6.0);
-        style.spacing.interact_size.y = 31.0;
+        style.spacing.item_spacing = Vec2::new(8.0, 8.0);
+        style.spacing.button_padding = Vec2::new(12.0, 6.5);
+        style.spacing.interact_size.y = 30.0;
+        style.spacing.scroll.fade.strength = 0.0;
         style.text_styles.insert(
             TextStyle::Heading,
-            FontId::new(26.0, FontFamily::Proportional),
+            FontId::new(24.0, FontFamily::Proportional),
         );
         style
             .text_styles
-            .insert(TextStyle::Body, FontId::new(15.0, FontFamily::Proportional));
+            .insert(TextStyle::Body, FontId::new(14.0, FontFamily::Proportional));
         style.text_styles.insert(
             TextStyle::Button,
             FontId::new(14.0, FontFamily::Proportional),
@@ -134,11 +135,11 @@ pub(super) fn primary(ui: &mut Ui, enabled: bool, label: &str) -> egui::Response
     let palette = colors(ui);
     ui.add_enabled(
         enabled,
-        egui::Button::new(RichText::new(label).strong().color(palette.on_crab))
-            .fill(palette.crab)
-            .stroke(Stroke::new(1.0, palette.crab))
-            .corner_radius(CornerRadius::same(7))
-            .min_size(egui::vec2(0.0, 34.0)),
+        egui::Button::new(RichText::new(label).strong().color(palette.on_accent))
+            .fill(palette.accent)
+            .stroke(Stroke::new(1.0, palette.accent))
+            .corner_radius(CornerRadius::same(6))
+            .min_size(egui::vec2(0.0, 32.0)),
     )
 }
 
@@ -180,7 +181,7 @@ pub(super) fn load_logo(ctx: &egui::Context) -> Option<egui::TextureHandle> {
 }
 
 pub(super) fn wordmark(ui: &mut Ui, logo: Option<&egui::TextureHandle>) {
-    let (rect, _) = ui.allocate_exact_size(Vec2::splat(30.0), egui::Sense::hover());
+    let (rect, _) = ui.allocate_exact_size(Vec2::splat(28.0), egui::Sense::hover());
     if let Some(texture) = logo {
         ui.painter().image(
             texture.id(),
@@ -191,5 +192,5 @@ pub(super) fn wordmark(ui: &mut Ui, logo: Option<&egui::TextureHandle>) {
     } else {
         mark(ui.painter(), rect, colors(ui).crab);
     }
-    ui.label(RichText::new("CrabMon").size(19.0).strong());
+    ui.label(RichText::new("CrabMon").size(17.0).strong());
 }

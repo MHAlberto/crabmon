@@ -27,6 +27,7 @@ enum Action {
     Dialog(Dialog),
     Grid(bool),
     ShowFps(bool),
+    ToggleTheme,
     Remove(String, String),
 }
 
@@ -245,6 +246,15 @@ impl Desktop {
             Action::ShowFps(show_fps) => {
                 let mut settings = self.settings.clone();
                 settings.show_fps = show_fps;
+                self.apply_settings(ctx, settings);
+            }
+            Action::ToggleTheme => {
+                let mut settings = self.settings.clone();
+                settings.theme = if ctx.theme() == egui::Theme::Dark {
+                    Theme::Light
+                } else {
+                    Theme::Dark
+                };
                 self.apply_settings(ctx, settings);
             }
             Action::Remove(id, title) => self.open_overlay(Overlay::Remove { id, title }),

@@ -1,15 +1,17 @@
 # GitHub Linguist: reportar el repositorio como 100% Rust
-# Excluye el portal web estático, instaladores, scripts, assets y flujos de CI del cálculo de lenguajes.
-website/** linguist-detectable=false
-packaging/** linguist-detectable=false
-assets/** linguist-detectable=false
-.github/** linguist-detectable=false
-docs/** linguist-detectable=false
+# Excluye el portal web estático, instaladores, pruebas PS1, assets y flujos de CI.
+website/** linguist-vendored linguist-detectable=false
+packaging/** linguist-vendored linguist-detectable=false
+tests/** linguist-vendored linguist-detectable=false
+assets/** linguist-vendored linguist-detectable=false
+.github/** linguist-vendored linguist-detectable=false
+docs/** linguist-documentation linguist-detectable=false
 *.html linguist-detectable=false
 *.css linguist-detectable=false
 *.js linguist-detectable=false
 *.ps1 linguist-detectable=false
 *.iss linguist-detectable=false
+*.manifest linguist-detectable=false
 *.svg linguist-detectable=false
 
 # Normalización de saltos de línea y binarios

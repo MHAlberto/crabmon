@@ -43,13 +43,25 @@ impl Library {
         Frame::new()
             .fill(palette.panel)
             .stroke(Stroke::new(1.0, palette.line))
-            .inner_margin(egui::Margin::symmetric(20, 10))
+            .inner_margin(egui::Margin::symmetric(18, 8))
             .show(ui, |ui| {
                 ui.horizontal_wrapped(|ui| {
                     style::wordmark(ui, self.logo.as_ref());
                     ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                        let theme_label = if ui.visuals().dark_mode {
+                            "Tema claro"
+                        } else {
+                            "Tema oscuro"
+                        };
+                        if ui
+                            .button(theme_label)
+                            .on_hover_text("Cambiar apariencia")
+                            .clicked()
+                        {
+                            action = Some(Action::ToggleTheme);
+                        }
                         for (label, command) in [
-                            ("Buscar actualizaciones", Command::Updates),
+                            ("Actualizaciones", Command::Updates),
                             ("Configuración", Command::Settings),
                             ("Atajos", Command::Shortcuts),
                             ("Controles", Command::Controls),
@@ -66,14 +78,41 @@ impl Library {
             return action;
         }
 
-        Frame::new()
-            .inner_margin(egui::Margin::symmetric(22, 16))
+        let count = snap.entries.len();
+        egui::Panel::bottom("library-status")
+            .resizable(false)
+            .frame(
+                Frame::new()
+                    .fill(palette.panel)
+                    .stroke(Stroke::new(1.0, palette.line))
+                    .inner_margin(egui::Margin::symmetric(18, 6)),
+            )
             .show(ui, |ui| {
-                ui.spacing_mut().item_spacing.y = 9.0;
-                ui.horizontal_wrapped(|ui| {
-                    ui.heading("Biblioteca");
+                ui.horizontal(|ui| {
+                    ui.label(
+                        RichText::new("Biblioteca local · Sin cuenta · Offline")
+                            .small()
+                            .color(palette.quiet),
+                    );
                     ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                        if style::primary(ui, !snap.busy, "Abrir ROM").clicked() {
+                        let summary = if count == 1 {
+                            format!("CrabMon {} · 1 cartucho", env!("CARGO_PKG_VERSION"))
+                        } else {
+                            format!("CrabMon {} · {count} cartuchos", env!("CARGO_PKG_VERSION"))
+                        };
+                        ui.label(RichText::new(summary).small().color(palette.quiet));
+                    });
+                });
+            });
+
+        Frame::new()
+            .inner_margin(egui::Margin::symmetric(24, 18))
+            .show(ui, |ui| {
+                ui.spacing_mut().item_spacing.y = 10.0;
+                ui.horizontal_wrapped(|ui| {
+                    ui.heading("Tu biblioteca");
+                    ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                        if style::primary(ui, !snap.busy, "Abrir ROM…").clicked() {
                             action = Some(Action::Command(Command::Open));
                         }
                         ui.add_enabled_ui(!snap.busy, |ui| {
@@ -93,6 +132,12 @@ impl Library {
                         }
                     });
                 });
+                ui.label(
+                    RichText::new(
+                        "Abre tus cartuchos de Game Boy, Game Boy Color y Game Boy Advance o continúa tu última partida.",
+                    )
+                    .color(palette.quiet),
+                );
 
                 if snap.entries.is_empty() {
                     let empty = self.empty(ui, snap.busy);
@@ -370,13 +415,17 @@ fn tile(ui: &mut Ui, entry: &Entry, width: f32, cover: Option<&egui::TextureHand
     let (rect, response) = ui.allocate_exact_size(vec2(width, 164.0), Sense::click());
     response.widget_info(|| WidgetInfo::labeled(WidgetType::Button, ui.is_enabled(), &entry.title));
     let selected = response.hovered() || response.has_focus();
-    ui.painter().rect_filled(rect, 11, palette.panel);
+    ui.painter().rect_filled(rect, 8, palette.panel);
     ui.painter().rect_stroke(
         rect,
-        11,
+        8,
         Stroke::new(
             if selected { 1.5 } else { 1.0 },
-            if selected { palette.crab } else { palette.line },
+            if selected {
+                palette.accent
+            } else {
+                palette.line
+            },
         ),
         StrokeKind::Inside,
     );
