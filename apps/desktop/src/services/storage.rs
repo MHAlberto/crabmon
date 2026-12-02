@@ -21,6 +21,7 @@ type Result<T> = std::result::Result<T, String>;
 const CATALOG: TableDefinition<&str, &[u8]> = TableDefinition::new("catalog_v1");
 const MAX_ENTRIES: usize = 4096;
 const MAX_BATTERY: u64 = 1024 * 1024;
+const MAX_BATTERY_BACKUPS: usize = 3;
 const MAX_STATE: u64 = 2 * MIB;
 const MAX_STATE_HEADER: usize = 2048;
 const STATE_MAGIC: &[u8; 8] = b"CRABST01";
@@ -138,7 +139,8 @@ impl Paths {
         if bytes.len() as u64 > MAX_BATTERY {
             return Err("El motor generó un guardado de batería demasiado grande.".into());
         }
-        let dest = self.data.join("saves").join(format!("{id}.sav"));
+        let saves = self.data.join("saves");
+        let dest = saves.join(format!("{id}.sav"));
         let backup = self.data.join("backups");
         if let Some(previous) = optional(&dest, MAX_BATTERY)? {
             if previous == bytes {
@@ -150,13 +152,8 @@ impl Paths {
                     dest.display()
                 ));
             }
-            for n in (1..=2).rev() {
-                let name = backup.join(format!("{id}.{n}.sav"));
-                if let Some(old) = optional(&name, MAX_BATTERY)? {
-                    atomic_write(&backup.join(format!("{id}.{}.sav", n + 1)), &old)?;
-                }
-            }
-            atomic_write(&backup.join(format!("{id}.1.sav")), &previous)?;
+            rotate_battery_backups(&backup, &previous, |n| format!("{id}.{n}.sav"));
+            rotate_battery_backups(&saves, &previous, |n| format!("{id}.sav.bak{n}"));
         }
         atomic_write(&dest, bytes)
     }
@@ -301,6 +298,19 @@ fn state_payload<'a>(state: &'a [u8], core: &dyn EmulatorCore, entry: &Entry) ->
         return Err(INVALID.into());
     }
     Ok(payload)
+}
+
+fn rotate_battery_backups(dir: &Path, previous: &[u8], format_name: impl Fn(usize) -> String) {
+    if fs::create_dir_all(dir).is_err() {
+        return;
+    }
+    for n in (1..MAX_BATTERY_BACKUPS).rev() {
+        let src = dir.join(format_name(n));
+        if let Ok(Some(old)) = optional(&src, MAX_BATTERY) {
+            let _ = atomic_write(&dir.join(format_name(n + 1)), &old);
+        }
+    }
+    let _ = atomic_write(&dir.join(format_name(1)), previous);
 }
 
 fn optional(path: &Path, limit: u64) -> Result<Option<Vec<u8>>> {
@@ -454,6 +464,44 @@ mod tests {
                 [3 - n]
             );
         }
+    }
+
+    #[test]
+    fn battery_rotates_bak_snapshots_and_preserves_primary_on_backup_error() {
+        let dir = tempfile::tempdir().unwrap();
+        let paths = test_paths(dir.path());
+        paths.prepare().unwrap();
+        let id = "b".repeat(64);
+
+        paths.write_battery(&id, &[10]).unwrap();
+        paths.write_battery(&id, &[10]).unwrap();
+        assert!(!paths.data.join(format!("saves/{id}.sav.bak1")).exists());
+
+        for value in [20u8, 30, 40, 50] {
+            paths.write_battery(&id, &[value]).unwrap();
+        }
+
+        assert_eq!(paths.read_battery(&id).unwrap().unwrap(), [50]);
+        assert_eq!(
+            fs::read(paths.data.join(format!("saves/{id}.sav.bak1"))).unwrap(),
+            [40]
+        );
+        assert_eq!(
+            fs::read(paths.data.join(format!("saves/{id}.sav.bak2"))).unwrap(),
+            [30]
+        );
+        assert_eq!(
+            fs::read(paths.data.join(format!("saves/{id}.sav.bak3"))).unwrap(),
+            [20]
+        );
+        assert!(!paths.data.join(format!("saves/{id}.sav.bak4")).exists());
+
+        // Blocking a backup path must not prevent updating the primary .sav.
+        let blocked = paths.data.join(format!("saves/{id}.sav.bak2"));
+        fs::remove_file(&blocked).unwrap();
+        fs::create_dir(&blocked).unwrap();
+        paths.write_battery(&id, &[60]).unwrap();
+        assert_eq!(paths.read_battery(&id).unwrap().unwrap(), [60]);
     }
 
     #[test]

@@ -1,6 +1,13 @@
 use super::commands::{CONTROLS, Chord, Command, Control, GameKey, SPECS, spec};
-use crate::services::{ArcadeSkin, ControllerStatus, Settings, Snapshot, Theme, UpdateProgress};
-use eframe::egui::{self, Align, Key, Layout, RichText, ScrollArea, Slider, Ui};
+use super::style::{self, Palette};
+use crate::services::{
+    ArcadeSkin, ControllerFamily, ControllerStatus, Settings, Snapshot, Theme, UpdateProgress,
+};
+use crabmon_emulation::Input;
+use eframe::egui::{
+    self, Align, Align2, Color32, CornerRadius, FontId, Frame, Key, Layout, Margin, Pos2, Rect,
+    RichText, ScrollArea, Sense, Slider, Stroke, StrokeKind, Ui, Vec2, pos2, vec2,
+};
 
 #[derive(Clone, Copy)]
 pub(super) enum Remap {
@@ -113,13 +120,24 @@ pub(super) fn show(
         remap: None,
         controller: None,
     };
-    ui.horizontal(|ui| {
-        ui.selectable_value(tab, Tab::General, "General");
-        ui.selectable_value(tab, Tab::Game, "Controles");
-        ui.selectable_value(tab, Tab::Commands, "Atajos");
-    });
-    ui.separator();
-    let height = (ui.ctx().content_rect().height() - 176.0).max(96.0);
+    let palette = style::colors(ui);
+
+    Frame::new()
+        .fill(palette.well)
+        .stroke(Stroke::new(1.0, palette.line))
+        .corner_radius(CornerRadius::same(8))
+        .inner_margin(Margin::symmetric(4, 4))
+        .show(ui, |ui| {
+            ui.horizontal(|ui| {
+                ui.spacing_mut().item_spacing.x = 4.0;
+                tab_pill(ui, palette, tab, Tab::General, "General");
+                tab_pill(ui, palette, tab, Tab::Game, "Controles");
+                tab_pill(ui, palette, tab, Tab::Commands, "Atajos");
+            });
+        });
+
+    ui.add_space(6.0);
+    let height = (ui.ctx().content_rect().height() - 186.0).max(110.0);
     ScrollArea::vertical()
         .id_salt("settings-page")
         .max_height(height)
@@ -133,36 +151,170 @@ pub(super) fn show(
             }
             Tab::Game => {
                 controller_panel(ui, &snapshot.controllers, settings, &mut change);
-                ui.separator();
-                ui.label(RichText::new("Teclado de juego").strong());
-                for control in CONTROLS {
-                    let label = control.binding(settings).label();
-                    if binding_row(ui, control.label, label, true) {
-                        change.remap = Some(Remap::Game(control));
-                    }
-                }
-                if ui.button("Restablecer teclado").clicked() {
-                    settings.game_keys.clear();
-                    change.changed = true;
-                }
+                ui.add_space(8.0);
+                section_card(
+                    ui,
+                    palette,
+                    "Teclado de juego",
+                    Some("Haz clic en una tecla para reasignarla durante la partida."),
+                    |ui| {
+                        for control in CONTROLS {
+                            let label = control.binding(settings).label();
+                            if binding_row(ui, palette, control.label, label, true) {
+                                change.remap = Some(Remap::Game(control));
+                            }
+                        }
+                        ui.add_space(4.0);
+                        ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                            if ui.button("Restablecer teclado").clicked() {
+                                settings.game_keys.clear();
+                                change.changed = true;
+                            }
+                        });
+                    },
+                );
             }
             Tab::Commands => {
-                for spec in SPECS {
-                    let label = spec
-                        .binding(settings)
-                        .map(Chord::label)
-                        .unwrap_or_else(|| "Asignar…".to_owned());
-                    if binding_row(ui, spec.label, &label, !spec.fixed) {
-                        change.remap = Some(Remap::Command(spec.command));
-                    }
-                }
-                if ui.button("Restablecer atajos").clicked() {
-                    settings.command_keys.clear();
-                    change.changed = true;
-                }
+                section_card(
+                    ui,
+                    palette,
+                    "Atajos de aplicación",
+                    Some("Personaliza los comandos globales de ventana, biblioteca y partida."),
+                    |ui| {
+                        for spec in SPECS {
+                            let label = spec
+                                .binding(settings)
+                                .map(Chord::label)
+                                .unwrap_or_else(|| "Asignar…".to_owned());
+                            if binding_row(ui, palette, spec.label, &label, !spec.fixed) {
+                                change.remap = Some(Remap::Command(spec.command));
+                            }
+                        }
+                        ui.add_space(4.0);
+                        ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                            if ui.button("Restablecer atajos").clicked() {
+                                settings.command_keys.clear();
+                                change.changed = true;
+                            }
+                        });
+                    },
+                );
             }
         });
     change
+}
+
+fn tab_pill(ui: &mut Ui, palette: Palette, current: &mut Tab, value: Tab, label: &str) {
+    let selected = *current == value;
+    let fill = if selected {
+        palette.accent.gamma_multiply(0.20)
+    } else {
+        Color32::TRANSPARENT
+    };
+    let stroke = if selected {
+        Stroke::new(1.0, palette.accent)
+    } else {
+        Stroke::NONE
+    };
+    let text = if selected {
+        RichText::new(label).strong().color(palette.ink)
+    } else {
+        RichText::new(label).color(palette.quiet)
+    };
+    let response = ui.add(
+        egui::Button::new(text)
+            .fill(fill)
+            .stroke(stroke)
+            .corner_radius(CornerRadius::same(6))
+            .min_size(vec2(0.0, 28.0)),
+    );
+    if response.clicked() {
+        *current = value;
+    }
+}
+
+fn section_card(
+    ui: &mut Ui,
+    palette: Palette,
+    heading: &str,
+    subtitle: Option<&str>,
+    body: impl FnOnce(&mut Ui),
+) {
+    Frame::new()
+        .fill(palette.surface)
+        .stroke(Stroke::new(1.0, palette.line))
+        .corner_radius(CornerRadius::same(8))
+        .inner_margin(Margin::symmetric(14, 12))
+        .show(ui, |ui| {
+            ui.set_width(ui.available_width());
+            ui.label(RichText::new(heading).strong().color(palette.ink));
+            if let Some(subtitle) = subtitle {
+                ui.label(RichText::new(subtitle).small().color(palette.quiet));
+            }
+            ui.add_space(4.0);
+            body(ui);
+        });
+}
+
+#[derive(Clone, Copy)]
+struct ControllerLabels {
+    family_tag: &'static str,
+    a: &'static str,
+    b: &'static str,
+    l: &'static str,
+    r: &'static str,
+    turbo: &'static str,
+    start: &'static str,
+    select: &'static str,
+}
+
+fn controller_labels(family: ControllerFamily, swapped: bool) -> ControllerLabels {
+    let mut labels = match family {
+        ControllerFamily::PlayStation => ControllerLabels {
+            family_tag: "PlayStation",
+            a: "✕",
+            b: "○",
+            l: "L1",
+            r: "R1",
+            turbo: "R2 Turbo",
+            start: "Options",
+            select: "Share",
+        },
+        ControllerFamily::Xbox => ControllerLabels {
+            family_tag: "Xbox",
+            a: "A",
+            b: "B",
+            l: "LB",
+            r: "RB",
+            turbo: "RT Turbo",
+            start: "Menu",
+            select: "View",
+        },
+        ControllerFamily::Nintendo => ControllerLabels {
+            family_tag: "Nintendo",
+            a: "B",
+            b: "A",
+            l: "L",
+            r: "R",
+            turbo: "ZR Turbo",
+            start: "+",
+            select: "-",
+        },
+        ControllerFamily::Generic => ControllerLabels {
+            family_tag: "Estándar",
+            a: "A",
+            b: "B",
+            l: "L",
+            r: "R",
+            turbo: "R2 Turbo",
+            start: "Start",
+            select: "Select",
+        },
+    };
+    if swapped {
+        std::mem::swap(&mut labels.a, &mut labels.b);
+    }
+    labels
 }
 
 fn controller_panel(
@@ -171,204 +323,571 @@ fn controller_panel(
     settings: &mut Settings,
     change: &mut PreferenceChange,
 ) {
-    ui.label(RichText::new("Mandos").strong());
-    if let Some(message) = &status.unavailable {
-        ui.weak(message);
-    } else if status.devices.is_empty() {
-        ui.label("Conecta un mando por USB o emparéjalo por Bluetooth en Windows.");
-    } else {
-        let selected = status
-            .devices
-            .iter()
-            .find(|device| Some(device.id) == status.preferred);
-        egui::ComboBox::from_id_salt("active-controller")
-            .selected_text(selected.map_or("Automático", |device| device.name.as_str()))
-            .show_ui(ui, |ui| {
-                if ui.selectable_label(selected.is_none(), "Automático").clicked() {
-                    change.controller = Some(None);
-                }
-                for device in &status.devices {
-                    if ui.add_enabled(
-                        device.mapped,
-                        egui::Button::selectable(status.preferred == Some(device.id), &device.name),
-                    ).on_disabled_hover_text("Windows detectó el mando. GilRs todavía no tiene un mapa para este dispositivo.").clicked() {
-                        change.controller = Some(Some(device.id));
-                    }
-                }
-            });
-        if let Some(device) = status
-            .devices
-            .iter()
-            .find(|device| Some(device.id) == status.active)
-        {
-            ui.weak(format!("Mando activo: {}", device.name));
-            let input = status.input;
-            ui.horizontal_wrapped(|ui| {
-                for (label, pressed) in [
-                    ("Arriba", input.up),
-                    ("Abajo", input.down),
-                    ("Izq.", input.left),
-                    ("Der.", input.right),
-                    ("A", input.a),
-                    ("B", input.b),
-                    ("L", input.l),
-                    ("R", input.r),
-                    ("Start", input.start),
-                    ("Select", input.select),
-                ] {
-                    let text = RichText::new(label).monospace();
-                    if pressed {
-                        ui.colored_label(super::style::colors(ui).accent, text.strong());
+    let palette = style::colors(ui);
+    section_card(
+        ui,
+        palette,
+        "Mandos",
+        Some(
+            "Enciende tu mando por Bluetooth en Windows y CrabMon lo detectará automáticamente; soporta hasta 4 mandos y R2/RT acelera 2×.",
+        ),
+        |ui| {
+            let active_device = status
+                .devices
+                .iter()
+                .find(|device| Some(device.id) == status.active);
+
+            if let Some(message) = &status.unavailable {
+                ui.label(RichText::new(message).small().color(palette.quiet));
+            } else {
+                if status.devices.is_empty() {
+                    Frame::new()
+                        .fill(palette.well)
+                        .stroke(Stroke::new(1.0, palette.line))
+                        .corner_radius(CornerRadius::same(6))
+                        .inner_margin(Margin::symmetric(10, 8))
+                        .show(ui, |ui| {
+                            ui.set_width(ui.available_width());
+                            ui.label(
+                                RichText::new(
+                                    "Sin mandos detectados. Compatible con PS5 DualSense, PS4 DualShock 4 y Xbox One por USB o Bluetooth.",
+                                )
+                                .small()
+                                .color(palette.quiet),
+                            );
+                        });
+                } else {
+                    let selected = status
+                        .devices
+                        .iter()
+                        .find(|device| Some(device.id) == status.preferred);
+                    ui.horizontal_wrapped(|ui| {
+                        ui.label(RichText::new("Dispositivo").color(palette.quiet));
+                        egui::ComboBox::from_id_salt("active-controller")
+                            .selected_text(
+                                selected.map_or("Automático", |device| device.name.as_str()),
+                            )
+                            .show_ui(ui, |ui| {
+                                if ui.selectable_label(selected.is_none(), "Automático").clicked() {
+                                    change.controller = Some(None);
+                                }
+                                for device in &status.devices {
+                                    if ui
+                                        .add_enabled(
+                                            device.mapped,
+                                            egui::Button::selectable(
+                                                status.preferred == Some(device.id),
+                                                &device.name,
+                                            ),
+                                        )
+                                        .on_disabled_hover_text(
+                                            "Windows detectó el mando. GilRs todavía no tiene un mapa para este dispositivo.",
+                                        )
+                                        .clicked()
+                                    {
+                                        change.controller = Some(Some(device.id));
+                                    }
+                                }
+                            });
+
+                        if let Some(device) = active_device {
+                            let labels =
+                                controller_labels(device.family, settings.swap_controller_ab);
+                            status_badge(ui, palette, labels.family_tag, palette.accent);
+                        }
+                    });
+
+                    if let Some(device) = active_device {
+                        ui.label(
+                            RichText::new(format!("Mando activo: {}", device.name))
+                                .small()
+                                .color(palette.quiet),
+                        );
                     } else {
-                        ui.label(text.weak());
+                        ui.label(
+                            RichText::new("Hay mandos detectados sin una asignación reconocida.")
+                                .small()
+                                .color(palette.quiet),
+                        );
                     }
                 }
-            });
-        } else {
-            ui.weak("Hay mandos detectados sin una asignación reconocida.");
-        }
+
+                ui.add_space(4.0);
+                let family = active_device
+                    .map(|device| device.family)
+                    .unwrap_or(ControllerFamily::Generic);
+                let labels = controller_labels(family, settings.swap_controller_ab);
+                draw_controller_visualizer(
+                    ui,
+                    palette,
+                    status.input,
+                    status.turbo,
+                    labels,
+                    active_device.is_some(),
+                );
+            }
+
+            ui.add_space(4.0);
+            change.changed |= ui
+                .checkbox(
+                    &mut settings.swap_controller_ab,
+                    "Intercambiar A y B del mando",
+                )
+                .changed();
+            change.changed |= ui
+                .add_enabled(
+                    !settings.pause_unfocused,
+                    egui::Checkbox::new(
+                        &mut settings.background_controller,
+                        "Usar el mando en segundo plano",
+                    ),
+                )
+                .on_hover_text(
+                    "Usa Windows para cambiar de ventana. El teclado se libera al perder el foco.",
+                )
+                .changed();
+        },
+    );
+}
+
+fn status_badge(ui: &mut Ui, palette: Palette, text: &str, tint: Color32) {
+    Frame::new()
+        .fill(tint.gamma_multiply(0.16))
+        .stroke(Stroke::new(1.0, tint.gamma_multiply(0.65)))
+        .corner_radius(CornerRadius::same(12))
+        .inner_margin(Margin::symmetric(8, 2))
+        .show(ui, |ui| {
+            ui.label(RichText::new(text).small().strong().color(palette.ink));
+        });
+}
+
+fn draw_controller_visualizer(
+    ui: &mut Ui,
+    palette: Palette,
+    input: Input,
+    turbo: bool,
+    labels: ControllerLabels,
+    connected: bool,
+) {
+    let width = ui.available_width().max(240.0);
+    let height = 160.0;
+    let (canvas, _) = ui.allocate_exact_size(vec2(width, height), Sense::hover());
+    let painter = ui.painter_at(canvas);
+
+    painter.rect(
+        canvas,
+        CornerRadius::same(8),
+        palette.well,
+        Stroke::new(1.0, palette.line),
+        StrokeKind::Inside,
+    );
+
+    let pad_w = (canvas.width() - 28.0).clamp(220.0, 340.0);
+    let pad_h = 104.0;
+    let body = Rect::from_center_size(
+        pos2(canvas.center().x, canvas.center().y + 12.0),
+        vec2(pad_w, pad_h),
+    );
+
+    // Shoulder bumpers (L / R) and R2/RT Turbo 2x badge above the body.
+    let bumper_w = (pad_w * 0.22).clamp(48.0, 68.0);
+    let bumper_h = 20.0;
+    let shoulder_y = body.top() - bumper_h - 6.0;
+    let l_rect = Rect::from_min_size(
+        pos2(body.left() + 18.0, shoulder_y),
+        vec2(bumper_w, bumper_h),
+    );
+    let r_rect = Rect::from_min_size(
+        pos2(body.right() - 18.0 - bumper_w, shoulder_y),
+        vec2(bumper_w, bumper_h),
+    );
+
+    draw_pill_button(&painter, palette, l_rect, labels.l, input.l, palette.accent);
+    draw_pill_button(&painter, palette, r_rect, labels.r, input.r, palette.accent);
+
+    // Turbo 2x trigger indicator centered between shoulders.
+    let turbo_label = if turbo {
+        format!("{} · 2×", labels.turbo)
+    } else {
+        format!("{} 2×", labels.turbo)
+    };
+    let turbo_w = (pad_w * 0.34).clamp(84.0, 118.0);
+    let turbo_rect = Rect::from_center_size(
+        pos2(body.center().x, shoulder_y + bumper_h * 0.5),
+        vec2(turbo_w, bumper_h),
+    );
+    draw_pill_button(
+        &painter,
+        palette,
+        turbo_rect,
+        &turbo_label,
+        turbo,
+        palette.crab,
+    );
+
+    // Gamepad silhouette body.
+    let body_stroke = if connected {
+        Stroke::new(1.0, palette.line)
+    } else {
+        Stroke::new(1.0, palette.line.gamma_multiply(0.75))
+    };
+    painter.rect(
+        body,
+        CornerRadius::same(24),
+        palette.panel,
+        body_stroke,
+        StrokeKind::Inside,
+    );
+
+    // Left cluster: D-Pad cross.
+    let dpad_center = pos2(body.left() + pad_w * 0.21, body.center().y);
+    let arm = 21.0;
+    let thick = 20.0;
+    let hub = Rect::from_center_size(dpad_center, vec2(thick, thick));
+    painter.rect_filled(hub, CornerRadius::same(3), palette.surface);
+
+    let up_rect = Rect::from_center_size(
+        pos2(dpad_center.x, dpad_center.y - (thick + arm) * 0.5 + 2.0),
+        vec2(thick, arm),
+    );
+    let down_rect = Rect::from_center_size(
+        pos2(dpad_center.x, dpad_center.y + (thick + arm) * 0.5 - 2.0),
+        vec2(thick, arm),
+    );
+    let left_rect = Rect::from_center_size(
+        pos2(dpad_center.x - (thick + arm) * 0.5 + 2.0, dpad_center.y),
+        vec2(arm, thick),
+    );
+    let right_rect = Rect::from_center_size(
+        pos2(dpad_center.x + (thick + arm) * 0.5 - 2.0, dpad_center.y),
+        vec2(arm, thick),
+    );
+
+    draw_dpad_arm(&painter, palette, up_rect, "▲", input.up);
+    draw_dpad_arm(&painter, palette, down_rect, "▼", input.down);
+    draw_dpad_arm(&painter, palette, left_rect, "◀", input.left);
+    draw_dpad_arm(&painter, palette, right_rect, "▶", input.right);
+
+    // Center cluster: Select & Start pills.
+    let meta_w = (pad_w * 0.16).clamp(40.0, 54.0);
+    let meta_h = 18.0;
+    let meta_y = body.center().y + 16.0;
+    let select_rect = Rect::from_center_size(
+        pos2(body.center().x - meta_w * 0.58, meta_y),
+        vec2(meta_w, meta_h),
+    );
+    let start_rect = Rect::from_center_size(
+        pos2(body.center().x + meta_w * 0.58, meta_y),
+        vec2(meta_w, meta_h),
+    );
+    draw_pill_button(
+        &painter,
+        palette,
+        select_rect,
+        labels.select,
+        input.select,
+        palette.accent,
+    );
+    draw_pill_button(
+        &painter,
+        palette,
+        start_rect,
+        labels.start,
+        input.start,
+        palette.accent,
+    );
+
+    // Subtle status label above Select/Start.
+    let status_text = if !connected {
+        "En espera"
+    } else if turbo {
+        "Turbo 2× activo"
+    } else {
+        labels.family_tag
+    };
+    let status_color = if turbo { palette.crab } else { palette.quiet };
+    painter.text(
+        pos2(body.center().x, body.center().y - 16.0),
+        Align2::CENTER_CENTER,
+        status_text,
+        FontId::proportional(11.0),
+        status_color,
+    );
+
+    // Right cluster: Face buttons B and A.
+    let face_center = pos2(body.right() - pad_w * 0.21, body.center().y);
+    let radius = 16.0;
+    let b_pos = pos2(face_center.x - 19.0, face_center.y + 8.0);
+    let a_pos = pos2(face_center.x + 19.0, face_center.y - 8.0);
+
+    draw_face_button(&painter, palette, b_pos, radius, labels.b, "B", input.b);
+    draw_face_button(&painter, palette, a_pos, radius, labels.a, "A", input.a);
+}
+
+fn draw_pill_button(
+    painter: &egui::Painter,
+    palette: Palette,
+    rect: Rect,
+    label: &str,
+    pressed: bool,
+    active_tint: Color32,
+) {
+    let (fill, stroke, text_color) = if pressed {
+        (
+            active_tint,
+            Stroke::new(1.0, active_tint),
+            palette.on_accent,
+        )
+    } else {
+        (
+            palette.surface,
+            Stroke::new(1.0, palette.line),
+            palette.quiet,
+        )
+    };
+    painter.rect(
+        rect,
+        CornerRadius::same(6),
+        fill,
+        stroke,
+        StrokeKind::Inside,
+    );
+    painter.text(
+        rect.center(),
+        Align2::CENTER_CENTER,
+        label,
+        FontId::proportional(10.5),
+        text_color,
+    );
+}
+
+fn draw_dpad_arm(
+    painter: &egui::Painter,
+    palette: Palette,
+    rect: Rect,
+    glyph: &str,
+    pressed: bool,
+) {
+    let (fill, stroke, text_color) = if pressed {
+        (
+            palette.accent,
+            Stroke::new(1.0, palette.accent),
+            palette.on_accent,
+        )
+    } else {
+        (
+            palette.surface,
+            Stroke::new(1.0, palette.line),
+            palette.quiet,
+        )
+    };
+    painter.rect(
+        rect,
+        CornerRadius::same(4),
+        fill,
+        stroke,
+        StrokeKind::Inside,
+    );
+    painter.text(
+        rect.center(),
+        Align2::CENTER_CENTER,
+        glyph,
+        FontId::proportional(9.5),
+        text_color,
+    );
+}
+
+fn draw_face_button(
+    painter: &egui::Painter,
+    palette: Palette,
+    center: Pos2,
+    radius: f32,
+    label: &str,
+    gba_hint: &str,
+    pressed: bool,
+) {
+    let (fill, stroke, text_color) = if pressed {
+        (
+            palette.accent,
+            Stroke::new(1.5, palette.accent),
+            palette.on_accent,
+        )
+    } else {
+        (palette.surface, Stroke::new(1.0, palette.line), palette.ink)
+    };
+    painter.circle(center, radius, fill, stroke);
+    painter.text(
+        center,
+        Align2::CENTER_CENTER,
+        label,
+        FontId::proportional(13.0),
+        text_color,
+    );
+    if label != gba_hint {
+        painter.text(
+            center + Vec2::new(0.0, radius + 9.0),
+            Align2::CENTER_CENTER,
+            gba_hint,
+            FontId::proportional(9.5),
+            palette.quiet,
+        );
     }
-    change.changed |= ui
-        .checkbox(
-            &mut settings.swap_controller_ab,
-            "Intercambiar A y B del mando",
-        )
-        .changed();
-    change.changed |= ui
-        .add_enabled(
-            !settings.pause_unfocused,
-            egui::Checkbox::new(
-                &mut settings.background_controller,
-                "Usar el mando en segundo plano",
-            ),
-        )
-        .on_hover_text(
-            "Usa Windows para cambiar de ventana. El teclado se libera al perder el foco.",
-        )
-        .changed();
+}
+
+fn studio_skin_label(skin: ArcadeSkin) -> &'static str {
+    match skin {
+        ArcadeSkin::Classic => "Estudio oscuro",
+        ArcadeSkin::Ivory => "Papel claro",
+        ArcadeSkin::Graphite => "Noche OLED",
+    }
 }
 
 fn general(ui: &mut Ui, settings: &mut Settings, installer_available: bool) -> bool {
     let mut changed = false;
-    ui.label(RichText::new("Apariencia").strong());
-    ui.horizontal(|ui| {
-        ui.label("Tema");
-        changed |= ui
-            .selectable_value(&mut settings.theme, Theme::System, "Sistema")
-            .changed();
-        changed |= ui
-            .selectable_value(&mut settings.theme, Theme::Light, "Claro")
-            .changed();
-        changed |= ui
-            .selectable_value(&mut settings.theme, Theme::Dark, "Oscuro")
-            .changed();
-    });
-    ui.horizontal(|ui| {
-        ui.label("Escala de interfaz");
-        changed |= ui
-            .add(
-                Slider::new(&mut settings.zoom, 0.8..=2.0)
-                    .step_by(0.05)
-                    .suffix("×"),
-            )
-            .changed();
-    });
-    ui.separator();
-    ui.label(RichText::new("Reproductor").strong());
-    ui.horizontal(|ui| {
-        ui.label("Volumen");
-        changed |= ui
-            .add(Slider::new(&mut settings.volume, 0.0..=1.0).show_value(false))
-            .changed();
-        ui.weak(format!("{:.0} %", settings.volume * 100.0));
-        if ui.button("Silenciar").clicked() {
-            settings.volume = 0.0;
-            changed = true;
-        }
-    });
-    let mut play_in_background = !settings.pause_unfocused;
-    if ui
-        .checkbox(
-            &mut play_in_background,
-            "Mantener juego y audio en segundo plano",
-        )
-        .changed()
-    {
-        settings.pause_unfocused = !play_in_background;
-        changed = true;
-    }
-    changed |= ui
-        .checkbox(&mut settings.integer_scale, "Escalado entero de píxeles")
-        .changed();
-    changed |= ui
-        .checkbox(&mut settings.bilinear, "Filtro bilineal")
-        .changed();
-    changed |= ui.checkbox(&mut settings.show_fps, "Mostrar FPS").changed();
-    changed |= ui
-        .checkbox(
-            &mut settings.always_on_top,
-            "Mantener ventana siempre encima",
-        )
-        .changed();
-    ui.separator();
-    ui.label(RichText::new("Modo arcade").strong());
-    changed |= ui
-        .checkbox(&mut settings.arcade_mode, "Usar marco arcade")
-        .changed();
-    changed |= ui
-        .checkbox(
-            &mut settings.show_arcade_controls,
-            "Mostrar controles arcade",
-        )
-        .changed();
-    ui.horizontal_wrapped(|ui| {
-        ui.label("Skin");
-        for skin in ArcadeSkin::ALL {
+    let palette = style::colors(ui);
+
+    section_card(ui, palette, "Apariencia", None, |ui| {
+        ui.horizontal_wrapped(|ui| {
+            ui.label(RichText::new("Tema").color(palette.quiet));
             changed |= ui
-                .selectable_value(&mut settings.arcade_skin, skin, skin.label())
+                .selectable_value(&mut settings.theme, Theme::System, "Sistema")
                 .changed();
-        }
-    });
-    if settings.arcade_skin == ArcadeSkin::Classic {
-        ui.horizontal(|ui| {
-            ui.label("Color del marco clásico");
             changed |= ui
-                .color_edit_button_srgb(&mut settings.arcade_color)
+                .selectable_value(&mut settings.theme, Theme::Light, "Claro")
+                .changed();
+            changed |= ui
+                .selectable_value(&mut settings.theme, Theme::Dark, "Oscuro")
                 .changed();
         });
-    }
-    ui.separator();
-    ui.label(RichText::new("Actualizaciones").strong());
-    if ui
-        .checkbox(
-            &mut settings.automatic_update_check,
-            "Consultar automáticamente en GitHub",
-        )
-        .changed()
-    {
-        settings.automatic_update_download &= settings.automatic_update_check;
-        changed = true;
-    }
-    if installer_available {
+        ui.horizontal(|ui| {
+            ui.label(RichText::new("Escala de interfaz").color(palette.quiet));
+            changed |= ui
+                .add(
+                    Slider::new(&mut settings.zoom, 0.8..=2.0)
+                        .step_by(0.05)
+                        .suffix("×"),
+                )
+                .changed();
+        });
+    });
+
+    ui.add_space(8.0);
+    section_card(ui, palette, "Reproductor", None, |ui| {
+        ui.horizontal(|ui| {
+            ui.label(RichText::new("Volumen").color(palette.quiet));
+            changed |= ui
+                .add(Slider::new(&mut settings.volume, 0.0..=1.0).show_value(false))
+                .changed();
+            ui.label(
+                RichText::new(format!("{:.0} %", settings.volume * 100.0))
+                    .small()
+                    .color(palette.quiet),
+            );
+            if ui.button("Silenciar").clicked() {
+                settings.volume = 0.0;
+                changed = true;
+            }
+        });
+        let mut play_in_background = !settings.pause_unfocused;
+        if ui
+            .checkbox(
+                &mut play_in_background,
+                "Mantener juego y audio en segundo plano",
+            )
+            .changed()
+        {
+            settings.pause_unfocused = !play_in_background;
+            changed = true;
+        }
         changed |= ui
-            .add_enabled(
-                settings.automatic_update_check,
-                egui::Checkbox::new(
-                    &mut settings.automatic_update_download,
-                    "Descargar e instalar al cerrar CrabMon",
-                ),
+            .checkbox(&mut settings.integer_scale, "Escalado entero de píxeles")
+            .changed();
+        changed |= ui
+            .checkbox(&mut settings.bilinear, "Filtro bilineal")
+            .changed();
+        changed |= ui.checkbox(&mut settings.show_fps, "Mostrar FPS").changed();
+        changed |= ui
+            .checkbox(
+                &mut settings.always_on_top,
+                "Mantener ventana siempre encima",
             )
             .changed();
-    }
+    });
+
+    ui.add_space(8.0);
+    section_card(
+        ui,
+        palette,
+        "Marco de estudio",
+        Some("Bisel minimalista y controles en pantalla para el reproductor."),
+        |ui| {
+            changed |= ui
+                .checkbox(&mut settings.arcade_mode, "Mostrar marco de estudio")
+                .changed();
+            changed |= ui
+                .checkbox(
+                    &mut settings.show_arcade_controls,
+                    "Mostrar controles en pantalla",
+                )
+                .changed();
+            ui.horizontal_wrapped(|ui| {
+                ui.label(RichText::new("Estilo").color(palette.quiet));
+                for skin in ArcadeSkin::ALL {
+                    changed |= ui
+                        .selectable_value(&mut settings.arcade_skin, skin, studio_skin_label(skin))
+                        .changed();
+                }
+            });
+            if settings.arcade_skin == ArcadeSkin::Classic {
+                ui.horizontal(|ui| {
+                    ui.label(RichText::new("Acento del marco").color(palette.quiet));
+                    changed |= ui
+                        .color_edit_button_srgb(&mut settings.arcade_color)
+                        .changed();
+                });
+            }
+        },
+    );
+
+    ui.add_space(8.0);
+    section_card(ui, palette, "Actualizaciones", None, |ui| {
+        if ui
+            .checkbox(
+                &mut settings.automatic_update_check,
+                "Consultar automáticamente en GitHub",
+            )
+            .changed()
+        {
+            settings.automatic_update_download &= settings.automatic_update_check;
+            changed = true;
+        }
+        if installer_available {
+            changed |= ui
+                .add_enabled(
+                    settings.automatic_update_check,
+                    egui::Checkbox::new(
+                        &mut settings.automatic_update_download,
+                        "Descargar e instalar al cerrar CrabMon",
+                    ),
+                )
+                .changed();
+        }
+    });
+
     changed
 }
 
-fn binding_row(ui: &mut Ui, label: &str, chord: &str, enabled: bool) -> bool {
+fn binding_row(ui: &mut Ui, palette: Palette, label: &str, chord: &str, enabled: bool) -> bool {
     let mut clicked = false;
     ui.horizontal(|ui| {
-        ui.label(label);
+        ui.label(RichText::new(label).color(if enabled { palette.ink } else { palette.quiet }));
         ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-            clicked = ui.add_enabled(enabled, egui::Button::new(chord)).clicked();
+            let button = egui::Button::new(RichText::new(chord).monospace().small())
+                .fill(palette.panel)
+                .stroke(Stroke::new(1.0, palette.line))
+                .corner_radius(CornerRadius::same(5))
+                .min_size(vec2(64.0, 24.0));
+            clicked = ui.add_enabled(enabled, button).clicked();
         });
     });
     clicked

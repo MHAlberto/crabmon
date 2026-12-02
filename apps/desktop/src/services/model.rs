@@ -36,14 +36,6 @@ pub enum ArcadeSkin {
 
 impl ArcadeSkin {
     pub const ALL: [Self; 3] = [Self::Classic, Self::Ivory, Self::Graphite];
-
-    pub fn label(self) -> &'static str {
-        match self {
-            Self::Classic => "Clásico",
-            Self::Ivory => "Marfil",
-            Self::Graphite => "Grafito",
-        }
-    }
 }
 
 #[derive(Clone, Debug, Deserialize, PartialEq, Serialize)]
@@ -166,12 +158,22 @@ impl Default for Snapshot {
     }
 }
 
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum ControllerFamily {
+    PlayStation,
+    Xbox,
+    Nintendo,
+    #[default]
+    Generic,
+}
+
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct ControllerStatus {
     pub devices: Vec<ControllerDevice>,
     pub preferred: Option<usize>,
     pub active: Option<usize>,
     pub input: Input,
+    pub turbo: bool,
     pub unavailable: Option<String>,
 }
 
@@ -179,6 +181,7 @@ pub struct ControllerStatus {
 pub struct ControllerDevice {
     pub id: usize,
     pub name: String,
+    pub family: ControllerFamily,
     pub mapped: bool,
 }
 

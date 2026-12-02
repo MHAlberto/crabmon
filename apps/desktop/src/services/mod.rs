@@ -19,8 +19,8 @@ use crabmon_emulation::{Input, VideoFrame};
 use eframe::egui;
 
 pub use model::{
-    ArcadeSkin, ControllerStatus, Entry, Request, Settings, Snapshot, Theme, UpdateInfo,
-    UpdateProgress,
+    ArcadeSkin, ControllerFamily, ControllerStatus, Entry, Request, Settings, Snapshot, Theme,
+    UpdateInfo, UpdateProgress,
 };
 pub use storage::Paths;
 
