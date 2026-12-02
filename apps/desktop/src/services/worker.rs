@@ -1,4 +1,5 @@
 use std::{
+    io::{Cursor, Write},
     panic::{AssertUnwindSafe, catch_unwind},
     path::{Path, PathBuf},
     sync::{
@@ -9,7 +10,7 @@ use std::{
     time::{Duration, Instant},
 };
 
-use crabmon_emulation::{EmulatorCore, Input};
+use crabmon_emulation::{EmulatorCore, Input, VideoFrame};
 use eframe::egui;
 
 use super::{
@@ -27,6 +28,7 @@ type Result<T> = std::result::Result<T, String>;
 const CHECKPOINT: Duration = Duration::from_secs(20);
 const AUDIO_RETRY: Duration = Duration::from_secs(2);
 const DAY: u64 = 24 * 60 * 60;
+const AUTO_COVER_FRAMES: u32 = 180;
 
 struct Session {
     entry: Entry,
@@ -35,6 +37,8 @@ struct Session {
     run_since: Option<Instant>,
     uncommitted_time: Duration,
     checkpoint_at: Instant,
+    session_frames: u32,
+    auto_cover_attempted: bool,
 }
 
 impl Session {
@@ -371,20 +375,38 @@ impl Worker {
             .ok_or_else(|| "La biblioteca no está disponible.".into())
     }
 
-    fn import_one(&mut self, entry: Entry) -> Result<Entry> {
-        let catalog = self.catalog()?;
-        if let Ok(previous) = catalog.get(&entry.id) {
-            if previous.path.is_file() || previous.path == entry.path {
-                return Ok(previous.clone());
-            }
-            let moved = Entry {
-                path: entry.path,
-                ..previous.clone()
-            };
-            catalog.upsert(moved.clone())?;
-            return Ok(moved);
+    fn attach_sidecar_cover(&self, mut entry: Entry) -> (Entry, bool) {
+        if entry.cover.is_none()
+            && let Some(sidecar) = rom::find_sidecar_cover(&entry.path)
+            && let Ok(cover) = self.paths.cover(&entry.id, &sidecar)
+        {
+            entry.cover = Some(cover);
+            entry.cover_revision = entry.cover_revision.saturating_add(1);
+            return (entry, true);
         }
-        catalog.upsert(entry.clone())?;
+        (entry, false)
+    }
+
+    fn import_one(&mut self, entry: Entry) -> Result<Entry> {
+        let existing = self.catalog()?.get(&entry.id).ok().cloned();
+        if let Some(previous) = existing {
+            let moved = !previous.path.is_file() && previous.path != entry.path;
+            let candidate = if moved {
+                Entry {
+                    path: entry.path,
+                    ..previous
+                }
+            } else {
+                previous
+            };
+            let (updated, cover_added) = self.attach_sidecar_cover(candidate);
+            if moved || cover_added {
+                self.catalog()?.upsert(updated.clone())?;
+            }
+            return Ok(updated);
+        }
+        let (entry, _) = self.attach_sidecar_cover(entry);
+        self.catalog()?.upsert(entry.clone())?;
         Ok(entry)
     }
 
@@ -434,6 +456,7 @@ impl Worker {
             last_played: Some(unix_time()),
             ..self.catalog()?.get(&entry.id)?.clone()
         };
+        let (entry, _) = self.attach_sidecar_cover(entry);
         self.catalog()?.upsert(entry.clone())?;
         self.session = Some(Session {
             entry,
@@ -442,6 +465,8 @@ impl Worker {
             run_since: None,
             uncommitted_time: Duration::ZERO,
             checkpoint_at: Instant::now() + CHECKPOINT,
+            session_frames: 0,
+            auto_cover_attempted: false,
         });
         self.catalog_changed();
         self.reset_clock();
@@ -688,6 +713,21 @@ impl Worker {
             self.publish(false);
             return;
         }
+        session.session_frames = session.session_frames.saturating_add(1);
+        let auto_cover_frame = if session.entry.cover.is_none()
+            && !session.auto_cover_attempted
+            && session.session_frames >= AUTO_COVER_FRAMES
+            && (session.session_frames - AUTO_COVER_FRAMES).is_multiple_of(15)
+        {
+            session
+                .core
+                .frames()
+                .first()
+                .filter(|frame| is_non_blank_frame(frame))
+                .cloned()
+        } else {
+            None
+        };
         self.audio_samples.clear();
         session.core.drain_audio(&mut self.audio_samples);
         if let Some(audio) = &mut self.audio {
@@ -724,6 +764,32 @@ impl Worker {
             self.frames_run = 0;
             self.fps_epoch = now;
             lock(&self.shared.snapshot).fps = self.fps;
+        }
+        if let Some(frame) = auto_cover_frame {
+            self.capture_auto_cover(&frame);
+        }
+    }
+
+    fn capture_auto_cover(&mut self, frame: &VideoFrame) {
+        let Some(session) = &mut self.session else {
+            return;
+        };
+        session.auto_cover_attempted = true;
+        let id = session.entry.id.clone();
+        let Ok(cover) = capture_frame_cover(&self.paths, &id, frame) else {
+            return;
+        };
+        session.entry.cover = Some(cover.clone());
+        session.entry.cover_revision = session.entry.cover_revision.saturating_add(1);
+        if let Some(catalog) = self.catalog.as_mut()
+            && let Ok(mut updated) = catalog.get(&id).cloned()
+        {
+            updated.cover = Some(cover);
+            updated.cover_revision = updated.cover_revision.saturating_add(1);
+            if catalog.upsert(updated).is_ok() {
+                self.catalog_changed();
+                self.publish(false);
+            }
         }
     }
 
@@ -868,4 +934,26 @@ impl Worker {
         lock(&self.shared.snapshot).update_progress = progress;
         self.ctx.request_repaint();
     }
+}
+
+fn is_non_blank_frame(frame: &VideoFrame) -> bool {
+    if frame.width == 0 || frame.height == 0 || frame.rgba.len() < 8 {
+        return false;
+    }
+    let first = &frame.rgba[..4];
+    frame.rgba.chunks_exact(4).any(|pixel| pixel != first)
+}
+
+fn capture_frame_cover(paths: &Paths, id: &str, frame: &VideoFrame) -> Result<PathBuf> {
+    let pixels =
+        image::RgbaImage::from_raw(frame.width as u32, frame.height as u32, frame.rgba.clone())
+            .ok_or_else(|| "El fotograma no tiene el tamaño esperado.".to_owned())?;
+    let mut bytes = Cursor::new(Vec::new());
+    pixels
+        .write_to(&mut bytes, image::ImageFormat::Png)
+        .map_err(display)?;
+    let mut tmp = tempfile::NamedTempFile::new().map_err(display)?;
+    tmp.write_all(bytes.get_ref()).map_err(display)?;
+    tmp.flush().map_err(display)?;
+    paths.cover(id, tmp.path())
 }

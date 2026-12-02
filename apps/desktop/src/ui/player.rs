@@ -103,24 +103,43 @@ impl Player {
         let mut controls = Input::default();
         if !immersive {
             egui::Panel::top("player-toolbar")
+                .exact_size(style::TITLEBAR_HEIGHT)
                 .resizable(false)
-                .frame(
-                    Frame::new()
-                        .fill(palette.panel)
-                        .stroke(Stroke::new(1.0, palette.line))
-                        .inner_margin(egui::Margin::symmetric(14, 9)),
-                )
+                .frame(Frame::new().fill(palette.panel).inner_margin(egui::Margin {
+                    left: 12,
+                    right: 0,
+                    top: 0,
+                    bottom: 0,
+                }))
                 .show(ui, |ui| {
-                    ui.horizontal_wrapped(|ui| {
+                    let full_rect = ui.max_rect();
+                    ui.painter().hline(
+                        full_rect.x_range(),
+                        full_rect.bottom(),
+                        Stroke::new(1.0, palette.line),
+                    );
+                    let drag_rect = Rect::from_min_max(
+                        full_rect.min,
+                        pos2(
+                            (full_rect.max.x - style::CAPTION_BUTTONS_WIDTH).max(full_rect.min.x),
+                            full_rect.max.y,
+                        ),
+                    );
+                    style::titlebar_drag_area(ui, drag_rect);
+
+                    ui.spacing_mut().button_padding = vec2(9.0, 4.0);
+                    ui.spacing_mut().interact_size.y = 26.0;
+                    ui.horizontal(|ui| {
+                        ui.set_height(style::TITLEBAR_HEIGHT);
                         if ui.button("Biblioteca").on_hover_text("Ctrl+L").clicked() {
                             action = Some(Action::Command(Command::Library));
                         }
                         if let Some(game) = &snap.playing {
-                            let width = (ui.available_width() * 0.20).clamp(80.0, 150.0);
+                            let width = (ui.available_width() * 0.18).clamp(72.0, 140.0);
                             let name = game.path.file_name().unwrap_or_default().to_string_lossy();
                             let tag_color = style::console_color(palette, game.console);
                             ui.add_sized(
-                                [width, 29.0],
+                                [width, 26.0],
                                 egui::Label::new(RichText::new(&game.title).strong()).truncate(),
                             )
                             .on_hover_text(format!("{}\n{} · {name}", game.title, game.console));
@@ -142,6 +161,8 @@ impl Player {
                                 .on_hover_text("Fotogramas emulados por segundo");
                         }
                         ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                            style::window_caption_buttons(ui);
+                            style::titlebar_separator(ui);
                             if ui
                                 .add_enabled(
                                     Command::Fullscreen.enabled(snap, 0),

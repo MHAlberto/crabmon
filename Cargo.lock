@@ -926,7 +926,7 @@ dependencies = [
 
 [[package]]
 name = "crabmon-desktop"
-version = "0.1.4"
+version = "0.1.5"
 dependencies = [
  "blake3",
  "cpal",
@@ -935,6 +935,7 @@ dependencies = [
  "eframe",
  "embed-resource",
  "gilrs",
+ "hidapi",
  "image",
  "redb",
  "rfd",
@@ -948,7 +949,7 @@ dependencies = [
 
 [[package]]
 name = "crabmon-emulation"
-version = "0.1.4"
+version = "0.1.5"
 dependencies = [
  "gbc",
  "serde",
@@ -959,7 +960,7 @@ dependencies = [
 
 [[package]]
 name = "crabmon-update"
-version = "0.1.4"
+version = "0.1.5"
 dependencies = [
  "ed25519-dalek",
  "semver",
@@ -972,7 +973,7 @@ dependencies = [
 
 [[package]]
 name = "crabmon-updater"
-version = "0.1.4"
+version = "0.1.5"
 dependencies = [
  "crabmon-update",
  "tempfile",
@@ -1846,6 +1847,19 @@ name = "hex"
 version = "0.4.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "7f24254aa9a54b5c858eaee2f5bccdb46aaf0e486a595ed5fd8f86ba55232a70"
+
+[[package]]
+name = "hidapi"
+version = "2.6.7"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "818c0e1d27887aaf76fe737042e27a66b796a7b099e6d2e1a72d106c2dff3fa6"
+dependencies = [
+ "cc",
+ "cfg-if",
+ "libc",
+ "pkg-config",
+ "windows-sys 0.61.2",
+]
 
 [[package]]
 name = "http"
@@ -5028,7 +5042,7 @@ checksum = "e450f9b2ed1dff33c94c12589a87338689467b9c4f5d8a5710bd09a847d2c8a7"
 
 [[package]]
 name = "xtask"
-version = "0.1.4"
+version = "0.1.5"
 dependencies = [
  "image",
  "semver",

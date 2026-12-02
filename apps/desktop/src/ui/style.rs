@@ -1,9 +1,9 @@
 use crate::services::{ControllerFamily, ControllerStatus};
 use crabmon_emulation::Console;
 use eframe::egui::{
-    self, Align, Color32, CornerRadius, FontFamily, FontId, Frame, Layout, PointerButton, Pos2,
-    Rect, ResizeDirection, RichText, Sense, Stroke, StrokeKind, TextStyle, Ui, Vec2,
-    ViewportCommand, pos2, vec2,
+    self, Align, Color32, CornerRadius, FontFamily, FontId, Layout, PointerButton, Pos2, Rect,
+    ResizeDirection, RichText, Sense, Stroke, StrokeKind, TextStyle, Ui, Vec2, ViewportCommand,
+    WidgetInfo, WidgetType, pos2, vec2,
 };
 
 #[derive(Clone, Copy)]
@@ -185,8 +185,11 @@ pub(super) fn load_logo(ctx: &egui::Context) -> Option<egui::TextureHandle> {
     Some(ctx.load_texture("CrabMon logo", image, egui::TextureOptions::LINEAR))
 }
 
+pub(super) const TITLEBAR_HEIGHT: f32 = 38.0;
+pub(super) const CAPTION_BUTTONS_WIDTH: f32 = 46.0 * 3.0;
+
 pub(super) fn wordmark(ui: &mut Ui, logo: Option<&egui::TextureHandle>) {
-    let (rect, _) = ui.allocate_exact_size(Vec2::splat(26.0), egui::Sense::hover());
+    let (rect, _) = ui.allocate_exact_size(Vec2::splat(22.0), egui::Sense::hover());
     if let Some(texture) = logo {
         ui.painter().image(
             texture.id(),
@@ -197,7 +200,7 @@ pub(super) fn wordmark(ui: &mut Ui, logo: Option<&egui::TextureHandle>) {
     } else {
         mark(ui.painter(), rect, colors(ui).crab);
     }
-    ui.label(RichText::new("CrabMon").size(16.0).strong());
+    ui.label(RichText::new("CrabMon").size(15.0).strong());
 }
 
 pub(super) fn controller_button(ui: &mut Ui, status: &ControllerStatus) -> egui::Response {
@@ -221,21 +224,66 @@ pub(super) fn controller_button(ui: &mut Ui, status: &ControllerStatus) -> egui:
             ControllerFamily::Nintendo => "Switch Pro conectado",
             ControllerFamily::Generic => "Mando conectado",
         };
-        let fill = palette.connected.gamma_multiply(0.16);
-        let button = egui::Button::new(
-            RichText::new(format!("● {short}"))
-                .strong()
-                .color(palette.connected),
-        )
-        .fill(fill)
-        .stroke(Stroke::new(1.0, palette.connected.gamma_multiply(0.65)))
-        .corner_radius(CornerRadius::same(6));
+        let font = ui
+            .style()
+            .text_styles
+            .get(&TextStyle::Button)
+            .cloned()
+            .unwrap_or_else(|| FontId::proportional(13.5));
+        let galley = ui
+            .painter()
+            .layout_no_wrap(short.to_owned(), font, palette.connected);
+        let height = ui.spacing().interact_size.y.max(26.0);
+        let pad_left = 9.0;
+        let icon_w = 16.0;
+        let icon_gap = 6.0;
+        let dot_r = 3.0;
+        let dot_gap = 5.0;
+        let pad_right = 10.0;
+        let total_w =
+            pad_left + icon_w + icon_gap + (dot_r * 2.0) + dot_gap + galley.size().x + pad_right;
+
+        let (rect, response) = ui.allocate_exact_size(vec2(total_w, height), Sense::click());
+        response.widget_info(|| WidgetInfo::labeled(WidgetType::Button, ui.is_enabled(), short));
+
+        let hovered = response.hovered();
+        let fill = palette
+            .connected
+            .gamma_multiply(if hovered { 0.24 } else { 0.16 });
+        let stroke = Stroke::new(
+            1.0,
+            palette
+                .connected
+                .gamma_multiply(if hovered { 0.90 } else { 0.65 }),
+        );
+        let radius = CornerRadius::same((height * 0.5).round() as u8);
+        let painter = ui.painter();
+        painter.rect_filled(rect, radius, fill);
+        painter.rect_stroke(rect, radius, stroke, StrokeKind::Inside);
+
+        let cy = rect.center().y;
+        let icon_rect = Rect::from_center_size(
+            pos2(rect.left() + pad_left + icon_w * 0.5, cy),
+            vec2(icon_w, 11.0),
+        );
+        draw_gamepad_icon(painter, icon_rect, palette.connected, palette.panel);
+
+        let dot_x = rect.left() + pad_left + icon_w + icon_gap + dot_r;
+        painter.circle_filled(pos2(dot_x, cy), dot_r, palette.connected);
+
+        let text_x = dot_x + dot_r + dot_gap;
+        painter.galley(
+            pos2(text_x, cy - galley.size().y * 0.5),
+            galley,
+            palette.connected,
+        );
+
         let count_note = if status.devices.len() > 1 {
             format!(" ({} mandos activos)", status.devices.len())
         } else {
             String::new()
         };
-        ui.add(button).on_hover_text(format!(
+        response.on_hover_text(format!(
             "{}{count_note}\nClic para probar botones y configurar",
             device.name
         ))
@@ -246,111 +294,93 @@ pub(super) fn controller_button(ui: &mut Ui, status: &ControllerStatus) -> egui:
     }
 }
 
-pub(super) fn window_titlebar(
-    ui: &mut Ui,
-    logo: Option<&egui::TextureHandle>,
-    subtitle: Option<&str>,
-) {
+fn draw_gamepad_icon(painter: &egui::Painter, rect: Rect, color: Color32, cutout: Color32) {
+    let c = rect.center();
+    // Ergonomic grips + upper body silhouette
+    painter.circle_filled(pos2(c.x - 4.6, c.y + 1.6), 3.3, color);
+    painter.circle_filled(pos2(c.x + 4.6, c.y + 1.6), 3.3, color);
+    painter.rect_filled(
+        Rect::from_center_size(pos2(c.x, c.y - 1.0), vec2(12.4, 6.2)),
+        CornerRadius::same(3),
+        color,
+    );
+    // Bottom center arch cutout
+    painter.circle_filled(pos2(c.x, c.y + 4.5), 2.7, cutout);
+    // D-pad on the left
+    let dpad_stroke = Stroke::new(1.25, cutout);
+    painter.line_segment(
+        [pos2(c.x - 4.8, c.y - 0.9), pos2(c.x - 2.0, c.y - 0.9)],
+        dpad_stroke,
+    );
+    painter.line_segment(
+        [pos2(c.x - 3.4, c.y - 2.3), pos2(c.x - 3.4, c.y + 0.5)],
+        dpad_stroke,
+    );
+    // Face buttons on the right
+    painter.circle_filled(pos2(c.x + 2.6, c.y - 0.2), 0.9, cutout);
+    painter.circle_filled(pos2(c.x + 4.5, c.y - 1.6), 0.9, cutout);
+}
+
+pub(super) fn titlebar_drag_area(ui: &mut Ui, rect: Rect) {
+    if rect.width() <= 0.0 || rect.height() <= 0.0 {
+        return;
+    }
+    let ctx = ui.ctx();
+    let is_maximized = ctx.input(|i| i.viewport().maximized.unwrap_or(false));
+    let drag_resp = ui.interact(rect, ui.id().with("titlebar-drag"), Sense::click_and_drag());
+    if drag_resp.drag_started_by(PointerButton::Primary) {
+        ctx.send_viewport_cmd(ViewportCommand::StartDrag);
+    }
+    if drag_resp.double_clicked() {
+        ctx.send_viewport_cmd(ViewportCommand::Maximized(!is_maximized));
+    }
+}
+
+pub(super) fn titlebar_separator(ui: &mut Ui) {
+    let palette = colors(ui);
+    let (rect, _) = ui.allocate_exact_size(vec2(9.0, 20.0), Sense::hover());
+    ui.painter().vline(
+        rect.center().x,
+        (rect.top() + 1.0)..=(rect.bottom() - 1.0),
+        Stroke::new(1.0, palette.line),
+    );
+}
+
+pub(super) fn window_caption_buttons(ui: &mut Ui) {
     let ctx = ui.ctx().clone();
     let is_maximized = ctx.input(|i| i.viewport().maximized.unwrap_or(false));
     let palette = colors(ui);
 
-    egui::Panel::top("crabmon-titlebar")
-        .exact_size(34.0)
-        .resizable(false)
-        .frame(
-            Frame::new()
-                .fill(palette.canvas)
-                .stroke(Stroke::new(1.0, palette.line))
-                .inner_margin(egui::Margin {
-                    left: 10,
-                    right: 0,
-                    top: 0,
-                    bottom: 0,
-                }),
-        )
-        .show(ui, |ui| {
-            let full_rect = ui.max_rect();
-            let buttons_width = 46.0 * 3.0;
-            let drag_rect = Rect::from_min_max(
-                full_rect.min,
-                pos2(
-                    (full_rect.max.x - buttons_width).max(full_rect.min.x),
-                    full_rect.max.y,
-                ),
-            );
-
-            let drag_resp = ui.interact(
-                drag_rect,
-                ui.id().with("titlebar-drag"),
-                Sense::click_and_drag(),
-            );
-            if drag_resp.drag_started_by(PointerButton::Primary) {
-                ctx.send_viewport_cmd(ViewportCommand::StartDrag);
+    ui.allocate_ui_with_layout(
+        vec2(CAPTION_BUTTONS_WIDTH, TITLEBAR_HEIGHT),
+        Layout::right_to_left(Align::Center),
+        |ui| {
+            ui.spacing_mut().item_spacing.x = 0.0;
+            if window_caption_button(ui, palette, CaptionKind::Close, false)
+                .on_hover_text("Cerrar")
+                .clicked()
+            {
+                ctx.send_viewport_cmd(ViewportCommand::Close);
             }
-            if drag_resp.double_clicked() {
+            let max_tip = if is_maximized {
+                "Restaurar"
+            } else {
+                "Maximizar"
+            };
+            if window_caption_button(ui, palette, CaptionKind::Maximize, is_maximized)
+                .on_hover_text(max_tip)
+                .clicked()
+            {
                 ctx.send_viewport_cmd(ViewportCommand::Maximized(!is_maximized));
             }
-
-            ui.horizontal(|ui| {
-                ui.set_height(34.0);
-                // Left: icon + title + optional subtitle
-                ui.spacing_mut().item_spacing.x = 7.0;
-                let (icon_rect, _) = ui.allocate_exact_size(vec2(18.0, 18.0), Sense::hover());
-                if let Some(texture) = logo {
-                    ui.painter().image(
-                        texture.id(),
-                        icon_rect,
-                        Rect::from_min_max(Pos2::ZERO, Pos2::new(1.0, 1.0)),
-                        Color32::WHITE,
-                    );
-                } else {
-                    mark(ui.painter(), icon_rect, palette.crab);
-                }
-                ui.label(
-                    RichText::new("CrabMon")
-                        .size(13.0)
-                        .strong()
-                        .color(palette.ink),
-                );
-                if let Some(sub) = subtitle {
-                    ui.label(
-                        RichText::new(format!("·  {sub}"))
-                            .size(12.5)
-                            .color(palette.quiet),
-                    );
-                }
-
-                // Right: Windows-style native controls (Minimize, Maximize/Restore, Close)
-                ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                    ui.spacing_mut().item_spacing.x = 0.0;
-
-                    if window_caption_button(ui, palette, CaptionKind::Close, false)
-                        .on_hover_text("Cerrar")
-                        .clicked()
-                    {
-                        ctx.send_viewport_cmd(ViewportCommand::Close);
-                    }
-                    let max_tip = if is_maximized {
-                        "Restaurar"
-                    } else {
-                        "Maximizar"
-                    };
-                    if window_caption_button(ui, palette, CaptionKind::Maximize, is_maximized)
-                        .on_hover_text(max_tip)
-                        .clicked()
-                    {
-                        ctx.send_viewport_cmd(ViewportCommand::Maximized(!is_maximized));
-                    }
-                    if window_caption_button(ui, palette, CaptionKind::Minimize, false)
-                        .on_hover_text("Minimizar")
-                        .clicked()
-                    {
-                        ctx.send_viewport_cmd(ViewportCommand::Minimized(true));
-                    }
-                });
-            });
-        });
+            if window_caption_button(ui, palette, CaptionKind::Minimize, false)
+                .on_hover_text("Minimizar")
+                .clicked()
+            {
+                ctx.send_viewport_cmd(ViewportCommand::Minimized(true));
+            }
+        },
+    );
 }
 
 #[derive(Clone, Copy)]
@@ -366,7 +396,7 @@ fn window_caption_button(
     kind: CaptionKind,
     is_maximized: bool,
 ) -> egui::Response {
-    let (rect, response) = ui.allocate_exact_size(vec2(46.0, 34.0), Sense::click());
+    let (rect, response) = ui.allocate_exact_size(vec2(46.0, TITLEBAR_HEIGHT), Sense::click());
     let hovered = response.hovered();
     let bg = match (kind, hovered) {
         (CaptionKind::Close, true) => Color32::from_rgb(196, 43, 28),
@@ -393,7 +423,7 @@ fn window_caption_button(
                 let back = Rect::from_center_size(pos2(c.x + 1.5, c.y - 1.5), vec2(8.0, 8.0));
                 let front = Rect::from_center_size(pos2(c.x - 1.5, c.y + 1.5), vec2(8.0, 8.0));
                 painter.rect_stroke(back, 1.0, stroke, StrokeKind::Inside);
-                painter.rect_filled(front, 1.0, if hovered { bg } else { palette.canvas });
+                painter.rect_filled(front, 1.0, if hovered { bg } else { palette.panel });
                 painter.rect_stroke(front, 1.0, stroke, StrokeKind::Inside);
             } else {
                 let box_rect = Rect::from_center_size(c, vec2(9.5, 9.5));

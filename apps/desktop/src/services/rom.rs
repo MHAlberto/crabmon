@@ -41,6 +41,96 @@ pub(super) fn supported_extension(path: &Path) -> bool {
         })
 }
 
+pub(super) fn clean_filename_title(path: &Path) -> Option<String> {
+    let stem = path.file_stem()?.to_string_lossy();
+    let mut cleaned = String::with_capacity(stem.len());
+    let mut paren_depth: usize = 0;
+    let mut bracket_depth: usize = 0;
+    for ch in stem.chars() {
+        match ch {
+            '(' => {
+                paren_depth = paren_depth.saturating_add(1);
+                cleaned.push(' ');
+            }
+            ')' => {
+                paren_depth = paren_depth.saturating_sub(1);
+                cleaned.push(' ');
+            }
+            '[' => {
+                bracket_depth = bracket_depth.saturating_add(1);
+                cleaned.push(' ');
+            }
+            ']' => {
+                bracket_depth = bracket_depth.saturating_sub(1);
+                cleaned.push(' ');
+            }
+            _ if paren_depth > 0 || bracket_depth > 0 => {}
+            '_' => cleaned.push(' '),
+            c if !c.is_control() => cleaned.push(c),
+            _ => {}
+        }
+    }
+    let normalized: String = cleaned
+        .split_whitespace()
+        .collect::<Vec<_>>()
+        .join(" ")
+        .chars()
+        .take(200)
+        .collect();
+    (!normalized.is_empty()).then_some(normalized)
+}
+
+fn prefer_filename_title(header: &str, filename: &str) -> bool {
+    if header.is_empty() {
+        return true;
+    }
+    let header_all_caps =
+        header.chars().any(char::is_alphabetic) && !header.chars().any(char::is_lowercase);
+    if !header_all_caps {
+        return false;
+    }
+    let has_mixed_case =
+        filename.chars().any(char::is_uppercase) && filename.chars().any(char::is_lowercase);
+    let has_words = filename.split_whitespace().count() >= 2;
+    (has_mixed_case && filename.len() >= header.len())
+        || (has_words && filename.len() > header.len())
+        || (has_mixed_case && filename.eq_ignore_ascii_case(header))
+}
+
+fn is_regular_file(path: &Path) -> bool {
+    let Ok(meta) = fs::symlink_metadata(path) else {
+        return false;
+    };
+    if meta.file_type().is_symlink() {
+        return false;
+    }
+    #[cfg(windows)]
+    {
+        use std::os::windows::fs::MetadataExt;
+        if meta.file_attributes() & 0x400 != 0 {
+            return false;
+        }
+    }
+    meta.is_file()
+}
+
+pub(super) fn find_sidecar_cover(rom_path: &Path) -> Option<PathBuf> {
+    let parent = rom_path.parent()?;
+    let stem = rom_path.file_stem()?;
+    let with_ext = |ext: &str| {
+        let mut name = stem.to_os_string();
+        name.push(ext);
+        name
+    };
+    let candidates = [
+        parent.join(with_ext(".png")),
+        parent.join(with_ext(".jpg")),
+        parent.join(with_ext(".jpeg")),
+        parent.join("covers").join(with_ext(".png")),
+    ];
+    candidates.into_iter().find(|path| is_regular_file(path))
+}
+
 pub(super) fn read_rom(path: &Path) -> Result<(Entry, Vec<u8>), String> {
     let path = fs::canonicalize(path).map_err(|e| format!("{}: {e}", path.display()))?;
     let data = read_bounded(&path, 32 * MIB).map_err(|e| format!("{}: {e}", path.display()))?;
@@ -56,7 +146,13 @@ pub(super) fn read_rom(path: &Path) -> Result<(Entry, Vec<u8>), String> {
         .filter(|c| !c.is_control())
         .collect::<String>();
     let header_title = header_title.trim();
+    let clean_name = clean_filename_title(&path);
     let display_name = path.file_stem().unwrap_or_default().to_string_lossy();
+    let title = match clean_name {
+        Some(filename) if prefer_filename_title(header_title, &filename) => filename,
+        _ if !header_title.is_empty() => header_title.to_owned(),
+        _ => display_name.chars().take(200).collect(),
+    };
     let generation = match console {
         Console::Gb | Console::Gbc if header_title == "PM_CRYSTAL" => Some(2),
         Console::Gb | Console::Gbc if header_title.starts_with("POKEMON") => {
@@ -81,11 +177,7 @@ pub(super) fn read_rom(path: &Path) -> Result<(Entry, Vec<u8>), String> {
     Ok((
         Entry {
             id: blake3::hash(&data).to_hex().to_string(),
-            title: if header_title.is_empty() {
-                display_name.chars().take(200).collect()
-            } else {
-                header_title.to_owned()
-            },
+            title,
             console,
             path,
             favorite: false,
@@ -240,5 +332,55 @@ mod tests {
             let (entry, _) = read_rom(&path).unwrap();
             assert_eq!(entry.generation, *expected, "case {name}");
         }
+    }
+
+    #[test]
+    fn cleans_filename_titles_and_prefers_readable_names() {
+        assert_eq!(
+            clean_filename_title(Path::new("Pokemon Emerald (USA).gba")).as_deref(),
+            Some("Pokemon Emerald")
+        );
+        assert_eq!(
+            clean_filename_title(Path::new(
+                "Pokemon_FireRed_Version_(USA, Europe)_(Rev 1)_[!].gba"
+            ))
+            .as_deref(),
+            Some("Pokemon FireRed Version")
+        );
+        assert_eq!(
+            clean_filename_title(Path::new("Pokemon Cristal (Spain) (En,Fr,De,Es,It).gbc"))
+                .as_deref(),
+            Some("Pokemon Cristal")
+        );
+        assert_eq!(clean_filename_title(Path::new("(USA) [!].gba")), None);
+
+        let dir = tempfile::tempdir().unwrap();
+        let emerald = dir.path().join("Pokemon Emerald (USA).gba");
+        fs::write(&emerald, gba_with_code("POKEMON EMER", b"BPE")).unwrap();
+        let (entry, _) = read_rom(&emerald).unwrap();
+        assert_eq!(entry.title, "Pokemon Emerald");
+
+        let generic = dir.path().join("rom.gba");
+        fs::write(&generic, gba_with_code("CRABMON AGBA", b"AAA")).unwrap();
+        let (entry, _) = read_rom(&generic).unwrap();
+        assert_eq!(entry.title, "CRABMON AGBA");
+    }
+
+    #[test]
+    fn finds_sidecar_cover_files() {
+        let dir = tempfile::tempdir().unwrap();
+        let rom_path = dir.path().join("Pokemon Emerald (USA).gba");
+        fs::write(&rom_path, gba_with_code("POKEMON EMER", b"BPE")).unwrap();
+        assert_eq!(find_sidecar_cover(&rom_path), None);
+
+        let covers_dir = dir.path().join("covers");
+        fs::create_dir(&covers_dir).unwrap();
+        let nested = covers_dir.join("Pokemon Emerald (USA).png");
+        fs::write(&nested, b"png").unwrap();
+        assert_eq!(find_sidecar_cover(&rom_path), Some(nested));
+
+        let adjacent = dir.path().join("Pokemon Emerald (USA).jpg");
+        fs::write(&adjacent, b"jpg").unwrap();
+        assert_eq!(find_sidecar_cover(&rom_path), Some(adjacent));
     }
 }

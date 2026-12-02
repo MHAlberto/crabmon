@@ -10,8 +10,8 @@ name = "CrabMon"
 path = "src/main.rs"
 
 [dependencies]
-crabmon-emulation = { path = "../../crates/emulation", version = "=0.1.4" }
-crabmon-update = { path = "../../crates/update", version = "=0.1.4" }
+crabmon-emulation = { path = "../../crates/emulation", version = "=0.1.5" }
+crabmon-update = { path = "../../crates/update", version = "=0.1.5" }
 eframe = { version = "=0.36.2", default-features = false, features = ["accesskit", "default_fonts", "wgpu"] }
 rfd = { version = "=0.17.2", default-features = false }
 image = { version = "=0.25.10", default-features = false, features = ["png", "jpeg"] }
@@ -26,6 +26,7 @@ blake3 = { version = "=1.8.8", features = ["pure"] }
 tempfile = "=3.27.0"
 
 [target.'cfg(windows)'.dependencies]
+hidapi = { version = "=2.6.7", default-features = false, features = ["windows-native"] }
 windows-sys = { version = "=0.61.2", features = ["Win32_UI_Input_KeyboardAndMouse"] }
 
 [build-dependencies]

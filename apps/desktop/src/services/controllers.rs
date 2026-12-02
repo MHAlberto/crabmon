@@ -3,8 +3,13 @@ use std::{
     time::{Duration, Instant},
 };
 
+#[cfg(windows)]
+use std::ffi::CString;
+
 use crabmon_emulation::Input;
 use gilrs::{Axis, Button, EventType, Gamepad, Gilrs, PowerInfo};
+#[cfg(windows)]
+use hidapi::{HidApi, HidDevice};
 
 use super::{
     ControllerStatus,
@@ -21,8 +26,210 @@ const WGI_KIND_BUTTON: u32 = 0;
 const WGI_KIND_AXIS: u32 = 1;
 const WGI_KIND_SWITCH: u32 = 2;
 
+const SONY_VENDOR_ID: u16 = 0x054C;
+const DUALSENSE_PID: u16 = 0x0CE6;
+const DUALSENSE_EDGE_PID: u16 = 0x0DF2;
+const DUALSHOCK4_V1_PID: u16 = 0x05C4;
+const DUALSHOCK4_V2_PID: u16 = 0x09CC;
+const HID_STICK_MIN: u8 = 128 - 52;
+const HID_STICK_MAX: u8 = 128 + 52;
+const HID_TRIGGER_THRESHOLD: u8 = 115;
+
+#[cfg(windows)]
+const HID_ID_BASE: usize = 10_000;
+#[cfg(windows)]
+const HID_SCAN_INTERVAL: Duration = Duration::from_millis(500);
+#[cfg(windows)]
+const HID_REPORT_BUF_LEN: usize = 128;
+#[cfg(windows)]
+const HID_MAX_DRAIN_READS: usize = 64;
+
+#[cfg(windows)]
+struct SonyHidDevice {
+    id: usize,
+    path: CString,
+    product_id: u16,
+    name: &'static str,
+    device: HidDevice,
+    last_report: Option<([u8; HID_REPORT_BUF_LEN], usize)>,
+}
+
+#[cfg(windows)]
+impl SonyHidDevice {
+    fn read_input(&self, swap_ab: bool) -> (Input, bool) {
+        self.last_report
+            .and_then(|(buf, len)| decode_sony_hid_report(self.product_id, &buf[..len], swap_ab))
+            .unwrap_or_default()
+    }
+}
+
+#[cfg(windows)]
+struct SonyHidPollEvents {
+    connected: Vec<(usize, &'static str)>,
+    disconnected: Vec<(usize, &'static str)>,
+}
+
+#[cfg(windows)]
+struct SonyHidManager {
+    api: HidApi,
+    devices: Vec<SonyHidDevice>,
+    next_id: usize,
+    last_scan: Option<Instant>,
+}
+
+#[cfg(windows)]
+impl SonyHidManager {
+    fn new() -> Option<Self> {
+        let api = catch_unwind(HidApi::new).ok()?.ok()?;
+        Some(Self {
+            api,
+            devices: Vec::new(),
+            next_id: HID_ID_BASE,
+            last_scan: None,
+        })
+    }
+
+    fn poll(&mut self, now: Instant) -> SonyHidPollEvents {
+        let mut connected = Vec::new();
+        let mut disconnected = Vec::new();
+
+        if self
+            .last_scan
+            .is_none_or(|last| now.saturating_duration_since(last) >= HID_SCAN_INTERVAL)
+        {
+            self.last_scan = Some(now);
+            if self.api.refresh_devices().is_ok() {
+                let mut present = Vec::new();
+                for info in self.api.device_list() {
+                    if info.vendor_id() != SONY_VENDOR_ID
+                        || !is_supported_sony_pid(info.product_id())
+                    {
+                        continue;
+                    }
+                    let usage_page = info.usage_page();
+                    let usage = info.usage();
+                    if usage_page != 0 && !(usage_page == 0x01 && matches!(usage, 0x04 | 0x05)) {
+                        continue;
+                    }
+                    let path = info.path().to_owned();
+                    if !present.iter().any(|(existing, _)| existing == &path) {
+                        present.push((path, info.product_id()));
+                    }
+                }
+
+                self.devices.retain(|dev| {
+                    if present.iter().any(|(path, _)| path == &dev.path) {
+                        true
+                    } else {
+                        disconnected.push((dev.id, dev.name));
+                        false
+                    }
+                });
+
+                for (path, product_id) in present {
+                    if self.devices.len() >= MAX_CONTROLLERS {
+                        break;
+                    }
+                    if self.devices.iter().any(|dev| dev.path == path) {
+                        continue;
+                    }
+                    let Ok(device) = self.api.open_path(path.as_c_str()) else {
+                        continue;
+                    };
+                    if device.set_blocking_mode(false).is_err() {
+                        continue;
+                    }
+                    let id = self.next_id;
+                    self.next_id = self.next_id.saturating_add(1);
+                    let name = sony_hid_name(product_id);
+                    self.devices.push(SonyHidDevice {
+                        id,
+                        path,
+                        product_id,
+                        name,
+                        device,
+                        last_report: None,
+                    });
+                    connected.push((id, name));
+                }
+            }
+        }
+
+        let mut failed_ids = Vec::new();
+        for dev in &mut self.devices {
+            let mut latest_valid = None;
+            let mut buf = [0u8; HID_REPORT_BUF_LEN];
+            for _ in 0..HID_MAX_DRAIN_READS {
+                match dev.device.read(&mut buf) {
+                    Ok(0) => break,
+                    Ok(len) => {
+                        let clamped = len.min(HID_REPORT_BUF_LEN);
+                        if decode_sony_hid_report(dev.product_id, &buf[..clamped], false).is_some()
+                        {
+                            latest_valid = Some((buf, clamped));
+                        }
+                    }
+                    Err(_) => {
+                        failed_ids.push(dev.id);
+                        break;
+                    }
+                }
+            }
+            if let Some(report) = latest_valid {
+                dev.last_report = Some(report);
+            }
+        }
+
+        if !failed_ids.is_empty() {
+            self.devices.retain(|dev| {
+                if failed_ids.contains(&dev.id) {
+                    disconnected.push((dev.id, dev.name));
+                    false
+                } else {
+                    true
+                }
+            });
+        }
+
+        SonyHidPollEvents {
+            connected,
+            disconnected,
+        }
+    }
+}
+
+enum ActiveController<'a> {
+    #[cfg(windows)]
+    SonyHid(usize, &'a SonyHidDevice),
+    Gilrs(usize, Gamepad<'a>),
+}
+
+impl ActiveController<'_> {
+    fn id(&self) -> usize {
+        match self {
+            #[cfg(windows)]
+            Self::SonyHid(id, _) => *id,
+            Self::Gilrs(id, _) => *id,
+        }
+    }
+
+    fn read_input(&self, swap_ab: bool) -> (Input, bool) {
+        match self {
+            #[cfg(windows)]
+            Self::SonyHid(_, dev) => dev.read_input(swap_ab),
+            Self::Gilrs(_, pad) => input(*pad, swap_ab),
+        }
+    }
+}
+
 pub(super) struct Controllers {
+    safe: bool,
     backend: Option<Gilrs>,
+    backend_attempted: bool,
+    #[cfg(windows)]
+    sony_hid: Option<SonyHidManager>,
+    #[cfg(windows)]
+    sony_hid_attempted: bool,
     unavailable: Option<String>,
     preferred: Option<usize>,
     pub watching: bool,
@@ -32,7 +239,13 @@ pub(super) struct Controllers {
 impl Controllers {
     pub fn new(safe: bool) -> Self {
         Self {
+            safe,
             backend: None,
+            backend_attempted: false,
+            #[cfg(windows)]
+            sony_hid: None,
+            #[cfg(windows)]
+            sony_hid_attempted: false,
             unavailable: safe.then(|| "Los mandos están desactivados en modo seguro.".into()),
             preferred: None,
             watching: false,
@@ -50,21 +263,116 @@ impl Controllers {
         self.inspect_at = Instant::now();
     }
 
+    fn has_sony_hid(&self) -> bool {
+        #[cfg(windows)]
+        {
+            self.sony_hid
+                .as_ref()
+                .is_some_and(|hid| !hid.devices.is_empty())
+        }
+        #[cfg(not(windows))]
+        {
+            false
+        }
+    }
+
+    fn is_shadowed_by_hid(&self, pad: &Gamepad<'_>) -> bool {
+        self.has_sony_hid() && pad.vendor_id() == Some(SONY_VENDOR_ID)
+    }
+
+    fn is_preferred_connected(&self) -> bool {
+        let Some(pref) = self.preferred else {
+            return false;
+        };
+        #[cfg(windows)]
+        if self
+            .sony_hid
+            .as_ref()
+            .is_some_and(|hid| hid.devices.iter().any(|dev| dev.id == pref))
+        {
+            return true;
+        }
+        self.backend.as_ref().is_some_and(|backend| {
+            backend.gamepads().any(|(device, pad)| {
+                usize::from(device) == pref && pad.is_connected() && !self.is_shadowed_by_hid(&pad)
+            })
+        })
+    }
+
     /// Pumps OS gamepad events, auto-selecting newly powered-on controllers
     /// (PS5 DualSense, PS4 DualShock 4, Xbox One/Series, Switch Pro) and
     /// returning an optional human-readable connection notice.
     pub fn pump(&mut self) -> Option<String> {
-        if self.backend.is_none() && self.unavailable.is_none() {
+        if self.safe {
+            return None;
+        }
+
+        let mut backend_error = None;
+        if !self.backend_attempted {
+            self.backend_attempted = true;
             match catch_unwind(Gilrs::new) {
                 Ok(Ok(backend)) => self.backend = Some(backend),
                 Ok(Err(error)) => {
-                    self.unavailable =
-                        Some(format!("Windows no pudo iniciar los mandos ({error})."))
+                    backend_error = Some(format!("Windows no pudo iniciar los mandos ({error})."))
                 }
-                Err(_) => self.unavailable = Some("Windows no pudo iniciar los mandos.".into()),
+                Err(_) => backend_error = Some("Windows no pudo iniciar los mandos.".into()),
             }
         }
+
+        #[cfg(windows)]
+        if !self.sony_hid_attempted {
+            self.sony_hid_attempted = true;
+            self.sony_hid = SonyHidManager::new();
+        }
+
+        #[cfg(windows)]
+        let hid_ready = self.sony_hid.is_some();
+        #[cfg(not(windows))]
+        let hid_ready = false;
+
+        if let Some(error) = backend_error
+            && !hid_ready
+        {
+            self.unavailable = Some(error);
+        }
+
         let mut notice = None;
+
+        #[cfg(windows)]
+        if let Some(hid) = &mut self.sony_hid {
+            let events = hid.poll(Instant::now());
+            for (id, name) in events.disconnected {
+                if self.preferred == Some(id) {
+                    self.preferred = None;
+                }
+                self.inspect_at = Instant::now();
+                notice = Some(format!("Mando desconectado: {name}."));
+            }
+            for (id, name) in events.connected {
+                if !self.is_preferred_connected() {
+                    self.preferred = Some(id);
+                }
+                self.inspect_at = Instant::now();
+                notice = Some(format!("Mando Bluetooth conectado: {name}"));
+            }
+        }
+
+        let has_sony_hid = self.has_sony_hid();
+        let preferred_hid_connected = {
+            #[cfg(windows)]
+            {
+                self.preferred.is_some_and(|pref| {
+                    self.sony_hid
+                        .as_ref()
+                        .is_some_and(|hid| hid.devices.iter().any(|dev| dev.id == pref))
+                })
+            }
+            #[cfg(not(windows))]
+            {
+                false
+            }
+        };
+
         if let Some(backend) = &mut self.backend {
             for _ in 0..4096 {
                 let Some(event) = backend.next_event() else {
@@ -73,21 +381,34 @@ impl Controllers {
                 match event.event {
                     EventType::Connected => {
                         let id = usize::from(event.id);
-                        let preferred_connected = self.preferred.is_some_and(|pref| {
-                            backend.gamepads().any(|(device, pad)| {
-                                usize::from(device) == pref && pad.is_connected()
-                            })
-                        });
+                        let pad = backend.gamepad(event.id);
+                        if has_sony_hid && pad.vendor_id() == Some(SONY_VENDOR_ID) {
+                            continue;
+                        }
+                        let preferred_connected = preferred_hid_connected
+                            || self.preferred.is_some_and(|pref| {
+                                backend.gamepads().any(|(device, existing)| {
+                                    usize::from(device) == pref
+                                        && existing.is_connected()
+                                        && !(has_sony_hid
+                                            && existing.vendor_id() == Some(SONY_VENDOR_ID))
+                                })
+                            });
                         if !preferred_connected {
                             self.preferred = Some(id);
                         }
-                        let pad = backend.gamepad(event.id);
                         self.inspect_at = Instant::now();
                         notice = Some(connection_notice(&pad));
                     }
                     EventType::Disconnected => {
                         let id = usize::from(event.id);
                         let pad = backend.gamepad(event.id);
+                        if has_sony_hid && pad.vendor_id() == Some(SONY_VENDOR_ID) {
+                            if self.preferred == Some(id) {
+                                self.preferred = None;
+                            }
+                            continue;
+                        }
                         let label = friendly_name(&pad);
                         if self.preferred == Some(id) {
                             self.preferred = None;
@@ -106,60 +427,107 @@ impl Controllers {
         notice
     }
 
-    fn active(&self) -> Option<(usize, Gamepad<'_>)> {
+    fn active(&self) -> Option<ActiveController<'_>> {
+        let has_sony_hid = self.has_sony_hid();
+
+        if let Some(pref) = self.preferred {
+            #[cfg(windows)]
+            if let Some(dev) = self
+                .sony_hid
+                .as_ref()
+                .and_then(|hid| hid.devices.iter().find(|dev| dev.id == pref))
+            {
+                return Some(ActiveController::SonyHid(dev.id, dev));
+            }
+
+            if let Some((id, pad)) = self.backend.as_ref().and_then(|backend| {
+                backend.gamepads().find(|(device, pad)| {
+                    usize::from(*device) == pref
+                        && pad.is_connected()
+                        && usable(pad)
+                        && !(has_sony_hid && pad.vendor_id() == Some(SONY_VENDOR_ID))
+                })
+            }) {
+                return Some(ActiveController::Gilrs(usize::from(id), pad));
+            }
+        }
+
+        #[cfg(windows)]
+        if let Some(dev) = self.sony_hid.as_ref().and_then(|hid| hid.devices.first()) {
+            return Some(ActiveController::SonyHid(dev.id, dev));
+        }
+
         let backend = self.backend.as_ref()?;
-        let chosen = self.preferred.and_then(|id| {
-            backend.gamepads().find(|(device, pad)| {
-                usize::from(*device) == id && pad.is_connected() && usable(pad)
-            })
-        });
-        chosen
-            .or_else(|| {
-                backend
-                    .gamepads()
-                    .find(|(_, pad)| pad.is_connected() && usable(pad))
+        backend
+            .gamepads()
+            .find(|(_, pad)| {
+                pad.is_connected()
+                    && usable(pad)
+                    && !(has_sony_hid && pad.vendor_id() == Some(SONY_VENDOR_ID))
             })
             .or_else(|| {
                 self.preferred.and_then(|id| {
-                    backend
-                        .gamepads()
-                        .find(|(device, pad)| usize::from(*device) == id && pad.is_connected())
+                    backend.gamepads().find(|(device, pad)| {
+                        usize::from(*device) == id
+                            && pad.is_connected()
+                            && !(has_sony_hid && pad.vendor_id() == Some(SONY_VENDOR_ID))
+                    })
                 })
             })
-            .or_else(|| backend.gamepads().find(|(_, pad)| pad.is_connected()))
-            .map(|(id, pad)| (usize::from(id), pad))
+            .or_else(|| {
+                backend.gamepads().find(|(_, pad)| {
+                    pad.is_connected() && !(has_sony_hid && pad.vendor_id() == Some(SONY_VENDOR_ID))
+                })
+            })
+            .map(|(id, pad)| ActiveController::Gilrs(usize::from(id), pad))
     }
 
     pub fn inspect(&mut self, now: Instant, swap_ab: bool) -> (ControllerStatus, Option<String>) {
         self.inspect_at = now + if self.watching { REFRESH } else { IDLE_REFRESH };
         let notice = self.pump();
-        let devices = self
-            .backend
-            .as_ref()
-            .map(|backend| {
-                backend
-                    .gamepads()
-                    .filter(|(_, pad)| pad.is_connected())
-                    .take(MAX_CONTROLLERS)
-                    .enumerate()
-                    .map(|(slot, (id, pad))| ControllerDevice {
-                        id: usize::from(id),
-                        name: format!("J{} · {}", slot + 1, friendly_name(&pad)),
-                        family: pad_family(&pad),
-                        mapped: usable(&pad),
-                    })
-                    .collect()
-            })
-            .unwrap_or_default();
+        let has_sony_hid = self.has_sony_hid();
+        let mut devices = Vec::with_capacity(MAX_CONTROLLERS);
+
+        #[cfg(windows)]
+        if let Some(hid) = &self.sony_hid {
+            for dev in hid.devices.iter().take(MAX_CONTROLLERS) {
+                let slot = devices.len() + 1;
+                devices.push(ControllerDevice {
+                    id: dev.id,
+                    name: format!("J{slot} · {}", dev.name),
+                    family: ControllerFamily::PlayStation,
+                    mapped: true,
+                });
+            }
+        }
+
+        if let Some(backend) = &self.backend {
+            for (id, pad) in backend.gamepads().filter(|(_, pad)| {
+                pad.is_connected() && !(has_sony_hid && pad.vendor_id() == Some(SONY_VENDOR_ID))
+            }) {
+                if devices.len() >= MAX_CONTROLLERS {
+                    break;
+                }
+                let slot = devices.len() + 1;
+                devices.push(ControllerDevice {
+                    id: usize::from(id),
+                    name: format!("J{slot} · {}", friendly_name(&pad)),
+                    family: pad_family(&pad),
+                    mapped: usable(&pad),
+                });
+            }
+        }
+
         let active = self.active();
         let (pad_input, turbo) = active
-            .map(|(_, pad)| input(pad, swap_ab))
+            .as_ref()
+            .map(|controller| controller.read_input(swap_ab))
             .unwrap_or_default();
         (
             ControllerStatus {
                 devices,
                 preferred: self.preferred,
-                active: active.as_ref().map(|(id, _)| *id),
+                active: active.as_ref().map(ActiveController::id),
                 input: pad_input,
                 turbo,
                 unavailable: self.unavailable.clone(),
@@ -172,12 +540,95 @@ impl Controllers {
     /// `(combined_input, hold_turbo, optional_hotplug_notice)`.
     pub fn apply(&mut self, keyboard: Input, swap_ab: bool) -> (Input, bool, Option<String>) {
         let notice = self.pump();
-        let Some((_, active)) = self.active() else {
+        let Some(active) = self.active() else {
             return (clean_socd(keyboard), false, notice);
         };
-        let (pad, turbo) = input(active, swap_ab);
+        let (pad, turbo) = active.read_input(swap_ab);
         (merge_input(keyboard, pad), turbo, notice)
     }
+}
+
+#[cfg(windows)]
+fn is_supported_sony_pid(product_id: u16) -> bool {
+    matches!(
+        product_id,
+        DUALSENSE_PID | DUALSENSE_EDGE_PID | DUALSHOCK4_V1_PID | DUALSHOCK4_V2_PID
+    )
+}
+
+#[cfg(windows)]
+fn sony_hid_name(product_id: u16) -> &'static str {
+    match product_id {
+        DUALSENSE_PID => "PlayStation 5 DualSense",
+        DUALSENSE_EDGE_PID => "PlayStation 5 DualSense Edge",
+        DUALSHOCK4_V1_PID | DUALSHOCK4_V2_PID => "PlayStation 4 DualShock 4",
+        _ => "PlayStation Controller",
+    }
+}
+
+fn decode_sony_hid_report(product_id: u16, report: &[u8], swap_ab: bool) -> Option<(Input, bool)> {
+    let report_id = *report.first()?;
+    let (lx, ly, b1, b2, r2) = match (product_id, report_id, report.len()) {
+        // DualSense Bluetooth basic report (10 bytes, <= 16)
+        (DUALSENSE_PID | DUALSENSE_EDGE_PID, 0x01, 7..=16) => (
+            report[1],
+            report[2],
+            report[5],
+            report[6],
+            report.get(9).copied().unwrap_or(0),
+        ),
+        // DualSense USB report (64 bytes, >= 48)
+        (DUALSENSE_PID | DUALSENSE_EDGE_PID, 0x01, 48..) => {
+            (report[1], report[2], report[8], report[9], report[6])
+        }
+        // DualSense Bluetooth extended report (78 bytes, >= 12)
+        (DUALSENSE_PID | DUALSENSE_EDGE_PID, 0x31, 12..) => {
+            (report[2], report[3], report[9], report[10], report[7])
+        }
+        // DualShock 4 USB / Bluetooth basic report (>= 10 bytes)
+        (DUALSHOCK4_V1_PID | DUALSHOCK4_V2_PID, 0x01, 10..) => {
+            (report[1], report[2], report[5], report[6], report[9])
+        }
+        // DualShock 4 Bluetooth extended report (>= 12 bytes)
+        (DUALSHOCK4_V1_PID | DUALSHOCK4_V2_PID, 0x11, 12..) => {
+            (report[3], report[4], report[7], report[8], report[11])
+        }
+        _ => return None,
+    };
+
+    let hat = b1 & 0x0F;
+    let dpad_up = matches!(hat, 0 | 1 | 7);
+    let dpad_right = matches!(hat, 1..=3);
+    let dpad_down = matches!(hat, 3..=5);
+    let dpad_left = matches!(hat, 5..=7);
+
+    let cross = (b1 & 0x20) != 0;
+    let circle = (b1 & 0x40) != 0;
+    let (a, b) = if swap_ab {
+        (circle, cross)
+    } else {
+        (cross, circle)
+    };
+
+    let l = (b2 & 0x01) != 0;
+    let r = (b2 & 0x02) != 0;
+    let turbo = (b2 & 0x08) != 0 || r2 > HID_TRIGGER_THRESHOLD;
+    let select = (b2 & 0x10) != 0;
+    let start = (b2 & 0x20) != 0;
+
+    let state = clean_socd(Input {
+        up: dpad_up || ly < HID_STICK_MIN,
+        down: dpad_down || ly > HID_STICK_MAX,
+        left: dpad_left || lx < HID_STICK_MIN,
+        right: dpad_right || lx > HID_STICK_MAX,
+        a,
+        b,
+        l,
+        r,
+        start,
+        select,
+    });
+    Some((state, turbo))
 }
 
 fn detect_family(name: &str, vendor: Option<u16>) -> ControllerFamily {
@@ -613,5 +1064,158 @@ mod tests {
         assert!(merged.left);
         assert!(!merged.right);
         assert!(merged.b);
+    }
+
+    #[test]
+    fn decodes_dualsense_bluetooth_basic_0x01_report() {
+        let mut report = [0u8; 10];
+        report[0] = 0x01;
+        report[1] = 128; // lx centered
+        report[2] = 128; // ly centered
+        report[5] = 0x08 | 0x20; // neutral hat (8) + Cross
+        report[6] = 0x01 | 0x20; // L1 + Options (start)
+        report[9] = 200; // R2 analog > 115 -> turbo
+
+        let (input, turbo) =
+            decode_sony_hid_report(DUALSENSE_PID, &report, false).expect("valid report");
+        assert!(input.a);
+        assert!(!input.b);
+        assert!(input.l);
+        assert!(!input.r);
+        assert!(input.start);
+        assert!(!input.select);
+        assert!(!input.up && !input.down && !input.left && !input.right);
+        assert!(turbo);
+
+        // swap_ab flips Cross/Circle between A and B
+        report[5] = 0x08 | 0x40; // neutral hat + Circle
+        report[9] = 115; // threshold is strictly > 115
+        let (swapped, swapped_turbo) =
+            decode_sony_hid_report(DUALSENSE_EDGE_PID, &report, true).expect("valid report");
+        assert!(swapped.a);
+        assert!(!swapped.b);
+        assert!(!swapped_turbo);
+    }
+
+    #[test]
+    fn decodes_dualsense_bluetooth_extended_0x31_report() {
+        let mut report = [0u8; 78];
+        report[0] = 0x31;
+        report[2] = 40; // lx < 76 -> left
+        report[3] = 210; // ly > 180 -> down
+        report[7] = 120; // r2 > 115 -> turbo
+        report[9] = 0x08 | 0x40; // neutral hat + Circle
+        report[10] = 0x02 | 0x10; // R1 + Create (select)
+
+        let (input, turbo) =
+            decode_sony_hid_report(DUALSENSE_PID, &report, false).expect("valid report");
+        assert!(input.left);
+        assert!(input.down);
+        assert!(!input.up && !input.right);
+        assert!(!input.a);
+        assert!(input.b);
+        assert!(input.r);
+        assert!(input.select);
+        assert!(turbo);
+    }
+
+    #[test]
+    fn decodes_dualsense_usb_0x01_report() {
+        let mut report = [0u8; 64];
+        report[0] = 0x01;
+        report[1] = 220; // lx > 180 -> right
+        report[2] = 30; // ly < 76 -> up
+        report[6] = 0; // r2 analog idle
+        report[8] = 0x08 | 0x20; // neutral hat + Cross
+        report[9] = 0x08 | 0x01 | 0x02; // R2 digital + L1 + R1
+
+        let (input, turbo) =
+            decode_sony_hid_report(DUALSENSE_PID, &report, false).expect("valid report");
+        assert!(input.up);
+        assert!(input.right);
+        assert!(input.a);
+        assert!(input.l);
+        assert!(input.r);
+        assert!(turbo);
+    }
+
+    #[test]
+    fn decodes_dualshock4_bluetooth_0x11_and_basic_0x01_reports() {
+        let mut bt = [0u8; 78];
+        bt[0] = 0x11;
+        bt[3] = 128; // lx centered
+        bt[4] = 128; // ly centered
+        bt[7] = 0x01 | 0x20; // NE hat (up + right) + Cross
+        bt[8] = 0x10 | 0x20; // Share (select) + Options (start)
+        bt[11] = 180; // R2 > 115 -> turbo
+
+        let (input, turbo) =
+            decode_sony_hid_report(DUALSHOCK4_V2_PID, &bt, false).expect("valid ds4 bt");
+        assert!(input.up);
+        assert!(input.right);
+        assert!(!input.down && !input.left);
+        assert!(input.a);
+        assert!(input.select);
+        assert!(input.start);
+        assert!(turbo);
+
+        let mut usb = [0u8; 64];
+        usb[0] = 0x01;
+        usb[1] = 128;
+        usb[2] = 128;
+        usb[5] = 0x05 | 0x40; // SW hat (down + left) + Circle
+        usb[6] = 0x08; // R2 digital
+        usb[9] = 0;
+
+        let (usb_input, usb_turbo) =
+            decode_sony_hid_report(DUALSHOCK4_V1_PID, &usb, true).expect("valid ds4 usb");
+        assert!(usb_input.down);
+        assert!(usb_input.left);
+        assert!(usb_input.a);
+        assert!(!usb_input.b);
+        assert!(usb_turbo);
+    }
+
+    #[test]
+    fn decodes_sony_hid_dpad_hat_stick_deadzone_and_rejects_invalid_reports() {
+        let cases = [
+            (0, (true, false, false, false)),
+            (1, (true, false, false, true)),
+            (2, (false, false, false, true)),
+            (3, (false, true, false, true)),
+            (4, (false, true, false, false)),
+            (5, (false, true, true, false)),
+            (6, (false, false, true, false)),
+            (7, (true, false, true, false)),
+            (8, (false, false, false, false)),
+            (15, (false, false, false, false)),
+        ];
+        for (hat, (up, down, left, right)) in cases {
+            let report = [0x01, 128, 128, 128, 128, hat, 0, 0, 0, 0];
+            let (input, _) =
+                decode_sony_hid_report(DUALSENSE_PID, &report, false).expect("valid report");
+            assert_eq!(
+                (input.up, input.down, input.left, input.right),
+                (up, down, left, right),
+                "hat={hat}"
+            );
+        }
+
+        // Stick deadzone edges: 76..=180 neutral, 75 and 181 active
+        let neutral = [0x01, 76, 180, 128, 128, 0x08, 0, 0, 0, 0];
+        let (n_in, _) = decode_sony_hid_report(DUALSENSE_PID, &neutral, false).expect("neutral");
+        assert!(!n_in.up && !n_in.down && !n_in.left && !n_in.right);
+
+        // SOCD cleaning when D-pad up + stick down cancel out
+        let conflict = [0x01, 128, 200, 128, 128, 0x00, 0, 0, 0, 0];
+        let (c_in, _) = decode_sony_hid_report(DUALSENSE_PID, &conflict, false).expect("socd");
+        assert!(!c_in.up && !c_in.down);
+
+        // Invalid / unrecognized / truncated reports
+        assert!(decode_sony_hid_report(DUALSENSE_PID, &[], false).is_none());
+        assert!(decode_sony_hid_report(DUALSENSE_PID, &[0x01, 128, 128], false).is_none());
+        assert!(decode_sony_hid_report(DUALSENSE_PID, &[0x01; 20], false).is_none());
+        assert!(decode_sony_hid_report(DUALSENSE_PID, &[0x99; 64], false).is_none());
+        assert!(decode_sony_hid_report(0x1234, &[0x01; 64], false).is_none());
     }
 }

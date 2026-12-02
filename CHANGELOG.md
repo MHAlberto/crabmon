@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.1.5
+
+- **Motor HID nativo en Windows para PlayStation 5 DualSense y PlayStation 4 DualShock 4 por Bluetooth y USB** (sin DS4Windows ni Steam Input): detecta tu mando DualSense al instante, decodifica reportes `0x01`/`0x31`/`0x11` con cruceta, stick izquierdo, botones `✕`/`○`, `L1`/`R1` y **R2 Turbo 2×**, y muestra un botón con icono de mando y punto verde (`PS5 conectado`) en la barra superior.
+- **Una sola barra superior unificada sin logo duplicado y sin footer:** Controles, Atajos, Configuración, Actualizaciones, Tema y los botones de ventana (`—`, `□`, `×`) viven ahora en una sola línea limpia, y se eliminó la barra inferior de estado de la biblioteca.
+- **Portadas reales y mejor metadata:** limpieza automática de nombres de ROM, detección de portadas locales junto al cartucho, captura automática del fotograma real del juego tras 3 segundos de partida y tarjetas temáticas estilizadas mientras no hay portada.
+- **Actualizaciones 1-clic con soporte de pre-releases:** detección de nuevas versiones en GitHub incluso cuando solo hay pre-releases publicadas, con punto indicador en la barra superior y botón directo de descarga/instalación.
+
+Validado en Windows x86-64 con `xtask verify` (42/42 pruebas en verde) y cartuchos sintéticos originales. Los juegos comerciales continúan en `Not tested`.
+
 ## 0.1.4
 
 - Barra de título integrada y homogénea con el tema de CrabMon (estilo CrabPDF / Windows 11): arrastre fluido, doble clic para maximizar, redimensionamiento por bordes y botones nativos de minimizar, maximizar/restaurar y cerrar integrados en la ventana.

@@ -142,27 +142,16 @@ fn download_client() -> ureq::Agent {
         .into()
 }
 
-pub fn check_latest(repo: &str, installed: &str) -> Result<Option<ReleaseInfo>, UpdateError> {
-    if !valid_repository(repo) {
-        return Err(UpdateError::Repository);
-    }
-    let mut response = match client()
-        .get(format!(
-            "https://api.github.com/repos/{repo}/releases/latest"
-        ))
+fn github_api_get(url: &str) -> Result<ureq::http::Response<ureq::Body>, ureq::Error> {
+    client()
+        .get(url)
         .header("Accept", "application/vnd.github+json")
         .header("User-Agent", concat!("CrabMon/", env!("CARGO_PKG_VERSION")))
         .header("X-GitHub-Api-Version", "2022-11-28")
         .call()
-    {
-        Ok(response) => response,
-        Err(ureq::Error::StatusCode(404)) => {
-            return Err(UpdateError::Network(
-                "GitHub no encontró un release público para este repositorio.".into(),
-            ));
-        }
-        Err(err) => return Err(UpdateError::Network(err.to_string())),
-    };
+}
+
+fn read_json_body(mut response: ureq::http::Response<ureq::Body>) -> Result<Vec<u8>, UpdateError> {
     if response.status() != 200 {
         return Err(UpdateError::Network(format!("HTTP {}", response.status())));
     }
@@ -175,22 +164,12 @@ pub fn check_latest(repo: &str, installed: &str) -> Result<Option<ReleaseInfo>, 
     if bytes.len() > MAX_RELEASE_INFO {
         return Err(UpdateError::Metadata("respuesta demasiado grande"));
     }
-    let release: GithubRelease =
-        serde_json::from_slice(&bytes).map_err(|_| UpdateError::Metadata("respuesta GitHub"))?;
-    let Some(tag_version) = release.tag_name.strip_prefix('v') else {
-        return Err(UpdateError::Metadata("etiqueta del release"));
-    };
-    let available = version(tag_version)?;
-    if release.draft
-        || release.prerelease
-        || !available.pre.is_empty()
-        || !available.build.is_empty()
-        || available <= version(installed)?
-    {
-        return Ok(None);
-    }
+    Ok(bytes)
+}
+
+fn release_info(repo: &str, available: &Version, release: GithubRelease) -> ReleaseInfo {
     let filename = format!("CrabMon-Setup-{available}-win-x64.exe");
-    Ok(Some(ReleaseInfo {
+    ReleaseInfo {
         version: available.to_string(),
         notes: release
             .body
@@ -204,7 +183,89 @@ pub fn check_latest(repo: &str, installed: &str) -> Result<Option<ReleaseInfo>, 
             .find(|a| a.name == filename)
             .map(|a| a.size),
         release_url: format!("https://github.com/{repo}/releases/tag/v{available}"),
-    }))
+    }
+}
+
+fn select_best_release(
+    repo: &str,
+    current: &Version,
+    releases: Vec<GithubRelease>,
+) -> Option<ReleaseInfo> {
+    let mut best: Option<(Version, GithubRelease)> = None;
+    for release in releases {
+        if release.draft {
+            continue;
+        }
+        let Some(tag_version) = release.tag_name.strip_prefix('v') else {
+            continue;
+        };
+        let Ok(available) = version(tag_version) else {
+            continue;
+        };
+        if !available.build.is_empty() || available <= *current {
+            continue;
+        }
+        if best
+            .as_ref()
+            .is_none_or(|(best_version, _)| available > *best_version)
+        {
+            best = Some((available, release));
+        }
+    }
+    best.map(|(available, release)| release_info(repo, &available, release))
+}
+
+fn check_releases_fallback(
+    repo: &str,
+    current: &Version,
+) -> Result<Option<ReleaseInfo>, UpdateError> {
+    let response = match github_api_get(&format!(
+        "https://api.github.com/repos/{repo}/releases?per_page=10"
+    )) {
+        Ok(response) => response,
+        Err(ureq::Error::StatusCode(404)) => {
+            return Err(UpdateError::Network(
+                "GitHub no encontró un release público para este repositorio.".into(),
+            ));
+        }
+        Err(err) => return Err(UpdateError::Network(err.to_string())),
+    };
+    let bytes = read_json_body(response)?;
+    let releases: Vec<GithubRelease> =
+        serde_json::from_slice(&bytes).map_err(|_| UpdateError::Metadata("respuesta GitHub"))?;
+    Ok(select_best_release(repo, current, releases))
+}
+
+pub fn check_latest(repo: &str, installed: &str) -> Result<Option<ReleaseInfo>, UpdateError> {
+    if !valid_repository(repo) {
+        return Err(UpdateError::Repository);
+    }
+    let current = version(installed)?;
+    let response = match github_api_get(&format!(
+        "https://api.github.com/repos/{repo}/releases/latest"
+    )) {
+        Ok(response) => response,
+        Err(ureq::Error::StatusCode(404)) => {
+            return check_releases_fallback(repo, &current);
+        }
+        Err(err) => return Err(UpdateError::Network(err.to_string())),
+    };
+    let bytes = read_json_body(response)?;
+    let release: GithubRelease =
+        serde_json::from_slice(&bytes).map_err(|_| UpdateError::Metadata("respuesta GitHub"))?;
+    let Some(tag_version) = release.tag_name.strip_prefix('v') else {
+        return Err(UpdateError::Metadata("etiqueta del release"));
+    };
+    let available = version(tag_version)?;
+    if release.draft
+        || release.prerelease
+        || !available.pre.is_empty()
+        || !available.build.is_empty()
+        || available <= current
+    {
+        return Ok(None);
+    }
+    Ok(Some(release_info(repo, &available, release)))
 }
 
 pub fn verify_manifest(
@@ -494,5 +555,58 @@ mod tests {
         assert!(!permitted_asset_redirect(
             "https://release-assets.githubusercontent.com.other.test/path"
         ));
+    }
+
+    #[test]
+    fn fallback_selects_highest_valid_non_draft_release_including_prereleases() {
+        let current = version("0.1.0").unwrap();
+        let releases = vec![
+            GithubRelease {
+                tag_name: "v0.3.0".into(),
+                body: Some("Draft".into()),
+                draft: true,
+                prerelease: false,
+                assets: Vec::new(),
+            },
+            GithubRelease {
+                tag_name: "v0.2.0+build1".into(),
+                body: Some("Build metadata".into()),
+                draft: false,
+                prerelease: false,
+                assets: Vec::new(),
+            },
+            GithubRelease {
+                tag_name: "v0.1.2-beta.1".into(),
+                body: Some("Beta 1".into()),
+                draft: false,
+                prerelease: true,
+                assets: Vec::new(),
+            },
+            GithubRelease {
+                tag_name: "v0.1.2-beta.2".into(),
+                body: Some("Beta 2".into()),
+                draft: false,
+                prerelease: true,
+                assets: vec![GithubAsset {
+                    name: "CrabMon-Setup-0.1.2-beta.2-win-x64.exe".into(),
+                    size: 12_345,
+                }],
+            },
+            GithubRelease {
+                tag_name: "v0.1.0".into(),
+                body: Some("Current".into()),
+                draft: false,
+                prerelease: false,
+                assets: Vec::new(),
+            },
+        ];
+        let best = select_best_release("crab/test", &current, releases).unwrap();
+        assert_eq!(best.version, "0.1.2-beta.2");
+        assert_eq!(best.notes, "Beta 2");
+        assert_eq!(best.download_bytes, Some(12_345));
+        assert_eq!(
+            best.release_url,
+            "https://github.com/crab/test/releases/tag/v0.1.2-beta.2"
+        );
     }
 }

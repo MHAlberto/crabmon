@@ -6,8 +6,8 @@ use super::style;
 use crate::services::{Entry, Request, Settings, Snapshot};
 use crabmon_emulation::Console;
 use eframe::egui::{
-    self, Align, Align2, ComboBox, FontId, Frame, Layout, Rect, Response, RichText, ScrollArea,
-    Sense, Stroke, StrokeKind, Ui, WidgetInfo, WidgetType, vec2,
+    self, Align, Align2, Color32, ComboBox, FontId, Frame, Layout, Rect, Response, RichText,
+    ScrollArea, Sense, Stroke, StrokeKind, Ui, WidgetInfo, WidgetType, pos2, vec2,
 };
 
 #[derive(Clone, Copy, Default, PartialEq, Eq)]
@@ -40,14 +40,39 @@ impl Library {
         if self.logo.is_none() {
             self.logo = style::load_logo(ui.ctx());
         }
-        Frame::new()
-            .fill(palette.panel)
-            .stroke(Stroke::new(1.0, palette.line))
-            .inner_margin(egui::Margin::symmetric(18, 8))
+        egui::Panel::top("library-header")
+            .exact_size(style::TITLEBAR_HEIGHT)
+            .resizable(false)
+            .frame(Frame::new().fill(palette.panel).inner_margin(egui::Margin {
+                left: 14,
+                right: 0,
+                top: 0,
+                bottom: 0,
+            }))
             .show(ui, |ui| {
-                ui.horizontal_wrapped(|ui| {
+                let full_rect = ui.max_rect();
+                ui.painter().hline(
+                    full_rect.x_range(),
+                    full_rect.bottom(),
+                    Stroke::new(1.0, palette.line),
+                );
+                let drag_rect = Rect::from_min_max(
+                    full_rect.min,
+                    pos2(
+                        (full_rect.max.x - style::CAPTION_BUTTONS_WIDTH).max(full_rect.min.x),
+                        full_rect.max.y,
+                    ),
+                );
+                style::titlebar_drag_area(ui, drag_rect);
+
+                ui.spacing_mut().button_padding = vec2(10.0, 4.0);
+                ui.spacing_mut().interact_size.y = 26.0;
+                ui.horizontal(|ui| {
+                    ui.set_height(style::TITLEBAR_HEIGHT);
                     style::wordmark(ui, self.logo.as_ref());
                     ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                        style::window_caption_buttons(ui);
+                        style::titlebar_separator(ui);
                         let theme_label = if ui.visuals().dark_mode {
                             "Tema claro"
                         } else {
@@ -60,14 +85,22 @@ impl Library {
                         {
                             action = Some(Action::ToggleTheme);
                         }
-                        for (label, command) in [
-                            ("Actualizaciones", Command::Updates),
-                            ("Configuración", Command::Settings),
-                            ("Atajos", Command::Shortcuts),
-                        ] {
-                            if ui.button(label).clicked() {
-                                action = Some(Action::Command(command));
-                            }
+                        let updates_resp = ui.button("Actualizaciones");
+                        if snap.update.is_some() {
+                            ui.painter().circle_filled(
+                                updates_resp.rect.right_top() + vec2(-4.0, 4.0),
+                                3.5,
+                                palette.crab,
+                            );
+                        }
+                        if updates_resp.clicked() {
+                            action = Some(Action::Command(Command::Updates));
+                        }
+                        if ui.button("Configuración").clicked() {
+                            action = Some(Action::Command(Command::Settings));
+                        }
+                        if ui.button("Atajos").clicked() {
+                            action = Some(Action::Command(Command::Shortcuts));
                         }
                         if style::controller_button(ui, &snap.controllers).clicked() {
                             action = Some(Action::Command(Command::Controls));
@@ -79,33 +112,6 @@ impl Library {
         if ui.available_height() < 180.0 {
             return action;
         }
-
-        let count = snap.entries.len();
-        egui::Panel::bottom("library-status")
-            .resizable(false)
-            .frame(
-                Frame::new()
-                    .fill(palette.panel)
-                    .stroke(Stroke::new(1.0, palette.line))
-                    .inner_margin(egui::Margin::symmetric(18, 6)),
-            )
-            .show(ui, |ui| {
-                ui.horizontal(|ui| {
-                    ui.label(
-                        RichText::new("Biblioteca local · Sin cuenta · Offline")
-                            .small()
-                            .color(palette.quiet),
-                    );
-                    ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                        let summary = if count == 1 {
-                            format!("CrabMon {} · 1 cartucho", env!("CARGO_PKG_VERSION"))
-                        } else {
-                            format!("CrabMon {} · {count} cartuchos", env!("CARGO_PKG_VERSION"))
-                        };
-                        ui.label(RichText::new(summary).small().color(palette.quiet));
-                    });
-                });
-            });
 
         Frame::new()
             .inner_margin(egui::Margin::symmetric(24, 18))
@@ -334,12 +340,12 @@ impl Library {
                 ui.painter().image(
                     texture.id(),
                     rect,
-                    Rect::from_min_max(egui::pos2(0.0, 0.0), egui::pos2(1.0, 1.0)),
-                    egui::Color32::WHITE,
+                    Rect::from_min_max(pos2(0.0, 0.0), pos2(1.0, 1.0)),
+                    Color32::WHITE,
                 );
             } else {
-                let (rect, _) = ui.allocate_exact_size(vec2(92.0, 74.0), Sense::hover());
-                cartridge(ui, rect, None, palette.accent, palette);
+                let (rect, _) = ui.allocate_exact_size(vec2(76.0, 76.0), Sense::hover());
+                style::mark(ui.painter(), rect, palette.crab);
             }
             ui.add_space(10.0);
             ui.label(
@@ -435,26 +441,32 @@ fn tile(ui: &mut Ui, entry: &Entry, width: f32, cover: Option<&egui::TextureHand
     let artwork = Rect::from_min_size(rect.min + vec2(7.0, 7.0), vec2(rect.width() - 14.0, 96.0));
     ui.painter().rect_filled(artwork, 7, palette.well);
     if let Some(texture) = cover {
-        let source = texture.size_vec2();
-        let scale = (artwork.width() / source.x).min(artwork.height() / source.y);
-        let dest = Rect::from_center_size(artwork.center(), source * scale);
-        ui.painter().image(
-            texture.id(),
-            dest,
-            Rect::from_min_max(egui::pos2(0.0, 0.0), egui::pos2(1.0, 1.0)),
-            egui::Color32::WHITE,
+        let uv = aspect_fill_uv(texture.size_vec2(), artwork.size());
+        egui::Image::new((texture.id(), artwork.size()))
+            .uv(uv)
+            .corner_radius(7.0)
+            .paint_at(ui, artwork);
+        ui.painter().rect_stroke(
+            artwork,
+            7,
+            Stroke::new(1.0, Color32::from_white_alpha(24)),
+            StrokeKind::Inside,
         );
     } else {
-        let cart = Rect::from_center_size(artwork.center(), vec2(74.0, 56.0));
-        cartridge(ui, cart, Some(system_tag), system_color, palette);
+        paint_thematic_cover(ui, artwork, &entry.title, entry.console, palette);
     }
 
     // Console pill badge in top-left corner of artwork
     let badge_w = if system_tag.len() >= 3 { 36.0 } else { 28.0 };
     let badge = Rect::from_min_size(artwork.min + vec2(7.0, 7.0), vec2(badge_w, 18.0));
-    ui.painter().rect_filled(badge, 5, palette.panel);
     ui.painter()
-        .rect_stroke(badge, 5, Stroke::new(1.0, system_color), StrokeKind::Inside);
+        .rect_filled(badge, 5, Color32::from_rgba_unmultiplied(16, 20, 26, 205));
+    ui.painter().rect_stroke(
+        badge,
+        5,
+        Stroke::new(1.0, system_color.gamma_multiply(0.85)),
+        StrokeKind::Inside,
+    );
     ui.painter().text(
         badge.center(),
         Align2::CENTER_CENTER,
@@ -483,50 +495,326 @@ fn tile(ui: &mut Ui, entry: &Entry, width: f32, cover: Option<&egui::TextureHand
         palette.quiet,
     );
     if entry.favorite {
-        ui.painter()
-            .circle_filled(artwork.right_top() + vec2(-11.0, 11.0), 4.0, palette.crab);
+        let fav_center = artwork.right_top() + vec2(-12.0, 12.0);
+        ui.painter().circle_filled(
+            fav_center,
+            6.5,
+            Color32::from_rgba_unmultiplied(16, 20, 26, 185),
+        );
+        ui.painter().circle_filled(fav_center, 3.8, palette.crab);
     }
     response
 }
 
-fn cartridge(
+fn aspect_fill_uv(source: egui::Vec2, dest: egui::Vec2) -> Rect {
+    if source.x <= 0.0 || source.y <= 0.0 || dest.x <= 0.0 || dest.y <= 0.0 {
+        return Rect::from_min_max(pos2(0.0, 0.0), pos2(1.0, 1.0));
+    }
+    let source_aspect = source.x / source.y;
+    let dest_aspect = dest.x / dest.y;
+    if source_aspect > dest_aspect {
+        let visible_u = dest_aspect / source_aspect;
+        let margin = (1.0 - visible_u) * 0.5;
+        Rect::from_min_max(pos2(margin, 0.0), pos2(1.0 - margin, 1.0))
+    } else {
+        let visible_v = source_aspect / dest_aspect;
+        let margin = (1.0 - visible_v) * 0.5;
+        Rect::from_min_max(pos2(0.0, margin), pos2(1.0, 1.0 - margin))
+    }
+}
+
+#[derive(Clone, Copy)]
+struct CoverTheme {
+    base: Color32,
+    mid: Color32,
+    highlight: Color32,
+}
+
+fn cover_theme(title: &str, console: Console) -> CoverTheme {
+    let lower = title.to_lowercase();
+    if lower.contains("emerald") || lower.contains("esmeralda") {
+        return CoverTheme {
+            base: Color32::from_rgb(10, 58, 44),
+            mid: Color32::from_rgb(18, 128, 82),
+            highlight: Color32::from_rgb(122, 238, 178),
+        };
+    }
+    if lower.contains("ruby")
+        || lower.contains("rubi")
+        || lower.contains("rubí")
+        || lower.contains("crimson")
+        || lower.contains("fire")
+        || lower.contains("fuego")
+        || lower.contains("red")
+        || lower.contains("rojo")
+    {
+        return CoverTheme {
+            base: Color32::from_rgb(82, 18, 30),
+            mid: Color32::from_rgb(176, 38, 54),
+            highlight: Color32::from_rgb(252, 165, 165),
+        };
+    }
+    if lower.contains("sapphire")
+        || lower.contains("zafiro")
+        || lower.contains("blue")
+        || lower.contains("azul")
+        || lower.contains("aqua")
+    {
+        return CoverTheme {
+            base: Color32::from_rgb(16, 38, 92),
+            mid: Color32::from_rgb(32, 88, 184),
+            highlight: Color32::from_rgb(147, 197, 253),
+        };
+    }
+    if lower.contains("leaf")
+        || lower.contains("hoja")
+        || lower.contains("green")
+        || lower.contains("verde")
+    {
+        return CoverTheme {
+            base: Color32::from_rgb(20, 68, 36),
+            mid: Color32::from_rgb(44, 142, 68),
+            highlight: Color32::from_rgb(134, 239, 172),
+        };
+    }
+    if lower.contains("gold")
+        || lower.contains("oro")
+        || lower.contains("yellow")
+        || lower.contains("amarillo")
+        || lower.contains("sun")
+    {
+        return CoverTheme {
+            base: Color32::from_rgb(86, 52, 14),
+            mid: Color32::from_rgb(184, 122, 26),
+            highlight: Color32::from_rgb(253, 224, 96),
+        };
+    }
+    if lower.contains("silver")
+        || lower.contains("plata")
+        || lower.contains("platinum")
+        || lower.contains("platino")
+    {
+        return CoverTheme {
+            base: Color32::from_rgb(40, 48, 64),
+            mid: Color32::from_rgb(92, 108, 134),
+            highlight: Color32::from_rgb(212, 222, 236),
+        };
+    }
+    if lower.contains("crystal")
+        || lower.contains("cristal")
+        || lower.contains("diamond")
+        || lower.contains("diamante")
+    {
+        return CoverTheme {
+            base: Color32::from_rgb(14, 58, 82),
+            mid: Color32::from_rgb(26, 132, 160),
+            highlight: Color32::from_rgb(134, 222, 252),
+        };
+    }
+    if lower.contains("violet")
+        || lower.contains("violeta")
+        || lower.contains("purple")
+        || lower.contains("pearl")
+        || lower.contains("perla")
+        || lower.contains("shadow")
+    {
+        return CoverTheme {
+            base: Color32::from_rgb(52, 24, 90),
+            mid: Color32::from_rgb(112, 54, 174),
+            highlight: Color32::from_rgb(216, 180, 254),
+        };
+    }
+
+    const FALLBACKS: [CoverTheme; 8] = [
+        CoverTheme {
+            base: Color32::from_rgb(24, 46, 86),
+            mid: Color32::from_rgb(46, 102, 176),
+            highlight: Color32::from_rgb(156, 204, 252),
+        },
+        CoverTheme {
+            base: Color32::from_rgb(18, 64, 62),
+            mid: Color32::from_rgb(32, 136, 126),
+            highlight: Color32::from_rgb(126, 236, 222),
+        },
+        CoverTheme {
+            base: Color32::from_rgb(76, 30, 52),
+            mid: Color32::from_rgb(162, 56, 98),
+            highlight: Color32::from_rgb(248, 168, 200),
+        },
+        CoverTheme {
+            base: Color32::from_rgb(80, 44, 22),
+            mid: Color32::from_rgb(174, 88, 38),
+            highlight: Color32::from_rgb(252, 194, 132),
+        },
+        CoverTheme {
+            base: Color32::from_rgb(44, 34, 88),
+            mid: Color32::from_rgb(92, 74, 172),
+            highlight: Color32::from_rgb(196, 182, 252),
+        },
+        CoverTheme {
+            base: Color32::from_rgb(28, 64, 34),
+            mid: Color32::from_rgb(66, 134, 62),
+            highlight: Color32::from_rgb(174, 238, 154),
+        },
+        CoverTheme {
+            base: Color32::from_rgb(22, 54, 72),
+            mid: Color32::from_rgb(44, 118, 152),
+            highlight: Color32::from_rgb(148, 218, 246),
+        },
+        CoverTheme {
+            base: Color32::from_rgb(72, 34, 28),
+            mid: Color32::from_rgb(156, 68, 52),
+            highlight: Color32::from_rgb(248, 176, 156),
+        },
+    ];
+    let mut hash: u64 = 0xcbf2_9ce4_8422_2325;
+    for byte in lower.as_bytes() {
+        hash ^= u64::from(*byte);
+        hash = hash.wrapping_mul(0x0100_0000_01b3);
+    }
+    let console_salt = match console {
+        Console::Gb => 0,
+        Console::Gbc => 3,
+        Console::Gba => 5,
+        _ => 7,
+    };
+    FALLBACKS[((hash as usize).wrapping_add(console_salt)) % FALLBACKS.len()]
+}
+
+fn title_monogram(title: &str) -> String {
+    let words: Vec<&str> = title
+        .split(|c: char| !c.is_alphanumeric())
+        .filter(|w| !w.is_empty())
+        .collect();
+    if words.is_empty() {
+        return "CM".to_owned();
+    }
+    let filtered: Vec<&str> = if words.len() > 1 {
+        let rest: Vec<&str> = words
+            .iter()
+            .copied()
+            .filter(|w| {
+                let lw = w.to_lowercase();
+                !matches!(
+                    lw.as_str(),
+                    "pokemon" | "pokémon" | "version" | "edition" | "the"
+                )
+            })
+            .collect();
+        if rest.is_empty() { words } else { rest }
+    } else {
+        words
+    };
+    if filtered.len() == 1 {
+        filtered[0]
+            .chars()
+            .take(3)
+            .collect::<String>()
+            .to_uppercase()
+    } else {
+        filtered
+            .iter()
+            .take(3)
+            .filter_map(|w| w.chars().next())
+            .collect::<String>()
+            .to_uppercase()
+    }
+}
+
+fn paint_thematic_cover(
     ui: &Ui,
-    rect: Rect,
-    system: Option<&str>,
-    tint: egui::Color32,
+    artwork: Rect,
+    title: &str,
+    console: Console,
     palette: style::Palette,
 ) {
-    let painter = ui.painter();
-    painter.rect_filled(rect, 9, palette.surface);
-    painter.rect_stroke(rect, 9, Stroke::new(1.0, palette.line), StrokeKind::Inside);
-    let stripe = Rect::from_min_size(rect.min + vec2(10.0, 3.0), vec2(rect.width() - 20.0, 3.0));
-    painter.rect_filled(stripe, 2, tint);
-    let label = Rect::from_min_max(rect.min + vec2(8.0, 9.0), rect.max - vec2(8.0, 12.0));
-    painter.rect_filled(label, 5, palette.well);
-    match system {
-        Some(system) => {
-            painter.text(
-                label.center(),
-                Align2::CENTER_CENTER,
-                system,
-                FontId::monospace(13.5),
-                tint,
-            );
-        }
-        None => style::mark(
-            painter,
-            Rect::from_center_size(label.center(), vec2(30.0, 30.0)),
-            tint,
+    let theme = cover_theme(title, console);
+    let painter = ui.painter_at(artwork);
+
+    // Rich deep base
+    painter.rect_filled(artwork, 7, theme.base);
+
+    // Layered geometric diagonal band & soft radial glows
+    let diagonal = vec![
+        pos2(artwork.left() + artwork.width() * 0.22, artwork.top()),
+        artwork.right_top(),
+        artwork.right_bottom(),
+        pos2(artwork.left() - artwork.width() * 0.12, artwork.bottom()),
+    ];
+    painter.add(egui::Shape::convex_polygon(
+        diagonal,
+        theme.mid.gamma_multiply(0.55),
+        Stroke::NONE,
+    ));
+    painter.circle_filled(
+        pos2(
+            artwork.right() - artwork.width() * 0.18,
+            artwork.top() + artwork.height() * 0.22,
         ),
-    }
-    for index in 0..5 {
-        let pin = rect.center_bottom() + vec2((index as f32 - 2.0) * 5.5, -5.0);
-        painter.rect_filled(
-            Rect::from_center_size(pin, vec2(2.5, 2.5)),
-            1,
-            palette.quiet,
-        );
-    }
+        artwork.height() * 0.62,
+        theme.mid.gamma_multiply(0.50),
+    );
+    painter.circle_filled(
+        pos2(
+            artwork.left() + artwork.width() * 0.14,
+            artwork.bottom() - artwork.height() * 0.10,
+        ),
+        artwork.height() * 0.42,
+        theme.highlight.gamma_multiply(0.14),
+    );
+
+    // Subtle geometric crest ring behind the monogram
+    let center = artwork.center();
+    let ring_r = 26.0;
+    let ring_stroke = Stroke::new(1.5, theme.highlight.gamma_multiply(0.22));
+    painter.circle_stroke(center, ring_r, ring_stroke);
+    painter.line_segment(
+        [
+            pos2(center.x - ring_r, center.y),
+            pos2(center.x + ring_r, center.y),
+        ],
+        Stroke::new(1.0, theme.highlight.gamma_multiply(0.16)),
+    );
+
+    // Frosted dark emblem medallion + crisp monogram
+    let medallion_r = 20.0;
+    painter.circle_filled(
+        center,
+        medallion_r,
+        Color32::from_rgba_unmultiplied(12, 16, 22, 145),
+    );
+    painter.circle_stroke(
+        center,
+        medallion_r,
+        Stroke::new(1.25, theme.highlight.gamma_multiply(0.65)),
+    );
+    let monogram = title_monogram(title);
+    let font_size = if monogram.chars().count() >= 3 {
+        13.5
+    } else {
+        16.0
+    };
+    painter.text(
+        center,
+        Align2::CENTER_CENTER,
+        monogram,
+        FontId::proportional(font_size),
+        Color32::WHITE,
+    );
+
+    // Clean rounded corner mask so clipped backdrop respects 7px radius
+    ui.painter().rect_stroke(
+        artwork.expand(4.0),
+        11,
+        Stroke::new(4.0, palette.panel),
+        StrokeKind::Inside,
+    );
+    ui.painter().rect_stroke(
+        artwork,
+        7,
+        Stroke::new(1.0, theme.highlight.gamma_multiply(0.28)),
+        StrokeKind::Inside,
+    );
 }
 
 fn duration(seconds: u64) -> String {
