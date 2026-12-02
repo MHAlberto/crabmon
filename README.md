@@ -11,7 +11,7 @@ Emulador nativo para **Windows x86-64** con biblioteca local para **Game Boy**, 
 [![CI](https://github.com/MHAlberto/crabmon/actions/workflows/ci.yml/badge.svg)](https://github.com/MHAlberto/crabmon/actions/workflows/ci.yml)
 [![Release](https://github.com/MHAlberto/crabmon/actions/workflows/release.yml/badge.svg)](https://github.com/MHAlberto/crabmon/releases)
 [![Pages](https://github.com/MHAlberto/crabmon/actions/workflows/pages.yml/badge.svg)](https://mhalberto.github.io/crabmon/)
-[![Version](https://img.shields.io/badge/version-v0.1.2-ff6b35)](https://github.com/MHAlberto/crabmon/releases)
+[![Version](https://img.shields.io/badge/version-v0.1.3-ff6b35)](https://github.com/MHAlberto/crabmon/releases)
 [![Rust](https://img.shields.io/badge/Rust-100%25_Native-orange?logo=rust)](https://www.rust-lang.org/)
 [![Platform](https://img.shields.io/badge/Platform-Windows_x64-0078D6)](https://mhalberto.github.io/crabmon/descargas/)
 [![License: Apache-2.0](https://img.shields.io/badge/License-Apache--2.0-7c5cff)](LICENSE)
@@ -28,7 +28,7 @@ Emulador nativo para **Windows x86-64** con biblioteca local para **Game Boy**, 
 
 ![Biblioteca de CrabMon en Windows con los cartuchos sintéticos de prueba](website/assets/biblioteca.png)
 
-### Características principales (`v0.1.2`)
+### Características principales (`v0.1.3`)
 
 - **Local-first y sin telemetría:** funciona 100% sin cuenta ni conexión. Las consultas de actualización en GitHub solo ocurren cuando pulsas **Actualizaciones** o si activas la comprobación opcional en **Configuración**.
 - **Biblioteca local y continuidad:** arrastra ROMs `.gb`, `.gbc` o `.gba`, importa carpetas completas (`Ctrl+Shift+O`), marca favoritos, filtra por consola y retoma tu partida con **Continuar**.
