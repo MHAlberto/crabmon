@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.1.4
+
+- Barra de título integrada y homogénea con el tema de CrabMon (estilo CrabPDF / Windows 11): arrastre fluido, doble clic para maximizar, redimensionamiento por bordes y botones nativos de minimizar, maximizar/restaurar y cerrar integrados en la ventana.
+- Detección continua de mandos Bluetooth y USB en segundo plano desde cualquier pantalla (incluyendo Biblioteca): al encender un control **PlayStation 5 DualSense**, **PlayStation 4 DualShock 4**, **Xbox One / Series** o **Switch Pro**, aparece automáticamente un botón verde de estado (`● PS5 conectado`) en la barra superior y un aviso de conexión.
+
+Validado en Windows x86-64 con `xtask verify` (34/34 pruebas en verde) y cartuchos sintéticos originales. Los juegos comerciales continúan en `Not tested`.
+
 ## 0.1.3
 
 - Soporte mejorado de mandos Bluetooth y USB en Windows (**PS5 DualSense**, **PS4 DualShock 4**, hasta **4× Xbox One/Series** y **Switch Pro**) con detección hot-plug automática, fallback raw seguro para DS4/DualSense, limpieza SOCD neutra y **R2 / RT Turbo 2×**.

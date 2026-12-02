@@ -163,7 +163,7 @@ pub(super) fn run(
             worker.check_updates();
         }
         let now = Instant::now();
-        if worker.controllers.watching && now >= worker.controllers.inspect_at {
+        if now >= worker.controllers.inspect_at {
             worker.inspect_controllers(now);
         }
         let running = worker.is_running();
@@ -186,9 +186,7 @@ pub(super) fn run(
         } else {
             Duration::from_secs(1)
         };
-        if worker.controllers.watching {
-            wait = wait.min(worker.controllers.inspect_at.saturating_duration_since(now));
-        }
+        wait = wait.min(worker.controllers.inspect_at.saturating_duration_since(now));
         match receiver.recv_timeout(wait) {
             Ok(Message::Request(request)) => {
                 let busy = matches!(
@@ -236,9 +234,12 @@ pub(super) fn run(
 
 impl Worker {
     fn inspect_controllers(&mut self, now: Instant) {
-        let status = self
+        let (status, notice) = self
             .controllers
             .inspect(now, self.settings.swap_controller_ab);
+        if let Some(message) = notice {
+            self.shared.notice(message);
+        }
         let mut snapshot = lock(&self.shared.snapshot);
         if snapshot.controllers != status {
             snapshot.controllers = status;

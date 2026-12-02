@@ -64,11 +64,13 @@ impl Library {
                             ("Actualizaciones", Command::Updates),
                             ("Configuración", Command::Settings),
                             ("Atajos", Command::Shortcuts),
-                            ("Controles", Command::Controls),
                         ] {
                             if ui.button(label).clicked() {
                                 action = Some(Action::Command(command));
                             }
+                        }
+                        if style::controller_button(ui, &snap.controllers).clicked() {
+                            action = Some(Action::Command(Command::Controls));
                         }
                     });
                 });

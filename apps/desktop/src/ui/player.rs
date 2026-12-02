@@ -167,20 +167,36 @@ impl Player {
                             {
                                 action = Some(Action::Command(Command::View));
                             }
-                            for (label, command) in [
-                                ("Atajos", Command::Shortcuts),
-                                ("Controles", Command::Controls),
-                                (
-                                    if snap.paused { "Reanudar" } else { "Pausa" },
-                                    Command::Pause,
-                                ),
-                            ] {
-                                if ui
-                                    .add_enabled(command.enabled(snap, 0), egui::Button::new(label))
-                                    .clicked()
-                                {
-                                    action = Some(Action::Command(command));
-                                }
+                            if ui
+                                .add_enabled(
+                                    Command::Shortcuts.enabled(snap, 0),
+                                    egui::Button::new("Atajos"),
+                                )
+                                .clicked()
+                            {
+                                action = Some(Action::Command(Command::Shortcuts));
+                            }
+                            if ui
+                                .add_enabled_ui(Command::Controls.enabled(snap, 0), |ui| {
+                                    style::controller_button(ui, &snap.controllers)
+                                })
+                                .inner
+                                .clicked()
+                            {
+                                action = Some(Action::Command(Command::Controls));
+                            }
+                            if ui
+                                .add_enabled(
+                                    Command::Pause.enabled(snap, 0),
+                                    egui::Button::new(if snap.paused {
+                                        "Reanudar"
+                                    } else {
+                                        "Pausa"
+                                    }),
+                                )
+                                .clicked()
+                            {
+                                action = Some(Action::Command(Command::Pause));
                             }
                             egui::ComboBox::from_id_salt("player-speed")
                                 .selected_text(format!("Velocidad {}", speed_label(snap.speed)))

@@ -56,6 +56,7 @@ pub struct Desktop {
     services: Services,
     settings: Settings,
     startup: Option<Startup>,
+    logo: Option<egui::TextureHandle>,
     library: library::Library,
     player: player::Player,
     covers: covers::Covers,
@@ -86,6 +87,7 @@ impl Desktop {
             services,
             settings,
             startup: Some(startup),
+            logo: None,
             library: library::Library::default(),
             player: player::Player::default(),
             covers: covers::Covers::default(),
@@ -115,6 +117,7 @@ impl Desktop {
             return;
         };
         style::install(ctx);
+        self.logo = style::load_logo(ctx);
         self.apply_appearance(ctx);
         self.startup_zen = startup.zen;
         self.player.fullscreen = startup.fullscreen;
@@ -622,6 +625,17 @@ impl eframe::App for Desktop {
                     files.iter().map(|file| file.path().to_owned()).collect(),
                 ));
             }
+        }
+
+        let show_chrome = self.library_visible || !self.player.immersive();
+        if show_chrome {
+            let subtitle = if !self.library_visible {
+                snap.playing.as_ref().map(|game| game.title.as_str())
+            } else {
+                None
+            };
+            style::window_titlebar(root, self.logo.as_ref(), subtitle);
+            style::window_resize_handles(&ctx);
         }
 
         let (action, pointer) = if !self.library_visible && snap.playing.is_some() {

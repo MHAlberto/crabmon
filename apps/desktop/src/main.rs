@@ -106,6 +106,8 @@ fn run(mut startup: Startup) -> Result<(), String> {
     }
     let mut viewport = egui::ViewportBuilder::default()
         .with_app_id("org.crabmon.desktop")
+        .with_decorations(false)
+        .with_resizable(true)
         .with_inner_size(settings.window_size.unwrap_or([1120.0, 740.0]))
         .with_min_inner_size([440.0, 300.0])
         .with_fullscreen(startup.fullscreen);

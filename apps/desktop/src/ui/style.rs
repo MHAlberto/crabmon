@@ -1,7 +1,9 @@
+use crate::services::{ControllerFamily, ControllerStatus};
 use crabmon_emulation::Console;
 use eframe::egui::{
-    self, Color32, CornerRadius, FontFamily, FontId, Pos2, Rect, RichText, Stroke, TextStyle, Ui,
-    Vec2,
+    self, Align, Color32, CornerRadius, FontFamily, FontId, Frame, Layout, PointerButton, Pos2,
+    Rect, ResizeDirection, RichText, Sense, Stroke, StrokeKind, TextStyle, Ui, Vec2,
+    ViewportCommand, pos2, vec2,
 };
 
 #[derive(Clone, Copy)]
@@ -15,6 +17,7 @@ pub(super) struct Palette {
     pub accent: Color32,
     pub on_accent: Color32,
     pub crab: Color32,
+    pub connected: Color32,
     pub well: Color32,
     pub gb: Color32,
     pub gbc: Color32,
@@ -31,6 +34,7 @@ const DARK: Palette = Palette {
     accent: Color32::from_rgb(151, 184, 233),
     on_accent: Color32::from_rgb(19, 24, 32),
     crab: Color32::from_rgb(240, 106, 60),
+    connected: Color32::from_rgb(74, 214, 128),
     well: Color32::from_rgb(20, 23, 28),
     gb: Color32::from_rgb(138, 201, 126),
     gbc: Color32::from_rgb(92, 198, 224),
@@ -47,6 +51,7 @@ const LIGHT: Palette = Palette {
     accent: Color32::from_rgb(53, 93, 157),
     on_accent: Color32::WHITE,
     crab: Color32::from_rgb(214, 77, 32),
+    connected: Color32::from_rgb(30, 142, 62),
     well: Color32::from_rgb(228, 231, 236),
     gb: Color32::from_rgb(46, 125, 50),
     gbc: Color32::from_rgb(14, 116, 144),
@@ -181,7 +186,7 @@ pub(super) fn load_logo(ctx: &egui::Context) -> Option<egui::TextureHandle> {
 }
 
 pub(super) fn wordmark(ui: &mut Ui, logo: Option<&egui::TextureHandle>) {
-    let (rect, _) = ui.allocate_exact_size(Vec2::splat(28.0), egui::Sense::hover());
+    let (rect, _) = ui.allocate_exact_size(Vec2::splat(26.0), egui::Sense::hover());
     if let Some(texture) = logo {
         ui.painter().image(
             texture.id(),
@@ -192,5 +197,248 @@ pub(super) fn wordmark(ui: &mut Ui, logo: Option<&egui::TextureHandle>) {
     } else {
         mark(ui.painter(), rect, colors(ui).crab);
     }
-    ui.label(RichText::new("CrabMon").size(17.0).strong());
+    ui.label(RichText::new("CrabMon").size(16.0).strong());
+}
+
+pub(super) fn controller_button(ui: &mut Ui, status: &ControllerStatus) -> egui::Response {
+    let palette = colors(ui);
+    let active_device = status
+        .active
+        .and_then(|id| status.devices.iter().find(|dev| dev.id == id))
+        .or_else(|| status.devices.first());
+
+    if let Some(device) = active_device {
+        let lower = device.name.to_ascii_lowercase();
+        let short = match device.family {
+            ControllerFamily::PlayStation => {
+                if lower.contains("dualsense") || lower.contains("ps5") {
+                    "PS5 conectado"
+                } else {
+                    "PS4 conectado"
+                }
+            }
+            ControllerFamily::Xbox => "Xbox conectado",
+            ControllerFamily::Nintendo => "Switch Pro conectado",
+            ControllerFamily::Generic => "Mando conectado",
+        };
+        let fill = palette.connected.gamma_multiply(0.16);
+        let button = egui::Button::new(
+            RichText::new(format!("● {short}"))
+                .strong()
+                .color(palette.connected),
+        )
+        .fill(fill)
+        .stroke(Stroke::new(1.0, palette.connected.gamma_multiply(0.65)))
+        .corner_radius(CornerRadius::same(6));
+        let count_note = if status.devices.len() > 1 {
+            format!(" ({} mandos activos)", status.devices.len())
+        } else {
+            String::new()
+        };
+        ui.add(button).on_hover_text(format!(
+            "{}{count_note}\nClic para probar botones y configurar",
+            device.name
+        ))
+    } else {
+        ui.button("Controles").on_hover_text(
+            "Enciende un mando Bluetooth (PS5, PS4, Xbox o Switch Pro) o pulsa para configurar",
+        )
+    }
+}
+
+pub(super) fn window_titlebar(
+    ui: &mut Ui,
+    logo: Option<&egui::TextureHandle>,
+    subtitle: Option<&str>,
+) {
+    let ctx = ui.ctx().clone();
+    let is_maximized = ctx.input(|i| i.viewport().maximized.unwrap_or(false));
+    let palette = colors(ui);
+
+    egui::Panel::top("crabmon-titlebar")
+        .exact_size(34.0)
+        .resizable(false)
+        .frame(
+            Frame::new()
+                .fill(palette.canvas)
+                .stroke(Stroke::new(1.0, palette.line))
+                .inner_margin(egui::Margin {
+                    left: 10,
+                    right: 0,
+                    top: 0,
+                    bottom: 0,
+                }),
+        )
+        .show(ui, |ui| {
+            let full_rect = ui.max_rect();
+            let buttons_width = 46.0 * 3.0;
+            let drag_rect = Rect::from_min_max(
+                full_rect.min,
+                pos2(
+                    (full_rect.max.x - buttons_width).max(full_rect.min.x),
+                    full_rect.max.y,
+                ),
+            );
+
+            let drag_resp = ui.interact(
+                drag_rect,
+                ui.id().with("titlebar-drag"),
+                Sense::click_and_drag(),
+            );
+            if drag_resp.drag_started_by(PointerButton::Primary) {
+                ctx.send_viewport_cmd(ViewportCommand::StartDrag);
+            }
+            if drag_resp.double_clicked() {
+                ctx.send_viewport_cmd(ViewportCommand::Maximized(!is_maximized));
+            }
+
+            ui.horizontal(|ui| {
+                ui.set_height(34.0);
+                // Left: icon + title + optional subtitle
+                ui.spacing_mut().item_spacing.x = 7.0;
+                let (icon_rect, _) = ui.allocate_exact_size(vec2(18.0, 18.0), Sense::hover());
+                if let Some(texture) = logo {
+                    ui.painter().image(
+                        texture.id(),
+                        icon_rect,
+                        Rect::from_min_max(Pos2::ZERO, Pos2::new(1.0, 1.0)),
+                        Color32::WHITE,
+                    );
+                } else {
+                    mark(ui.painter(), icon_rect, palette.crab);
+                }
+                ui.label(
+                    RichText::new("CrabMon")
+                        .size(13.0)
+                        .strong()
+                        .color(palette.ink),
+                );
+                if let Some(sub) = subtitle {
+                    ui.label(
+                        RichText::new(format!("·  {sub}"))
+                            .size(12.5)
+                            .color(palette.quiet),
+                    );
+                }
+
+                // Right: Windows-style native controls (Minimize, Maximize/Restore, Close)
+                ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                    ui.spacing_mut().item_spacing.x = 0.0;
+
+                    if window_caption_button(ui, palette, CaptionKind::Close, false)
+                        .on_hover_text("Cerrar")
+                        .clicked()
+                    {
+                        ctx.send_viewport_cmd(ViewportCommand::Close);
+                    }
+                    let max_tip = if is_maximized {
+                        "Restaurar"
+                    } else {
+                        "Maximizar"
+                    };
+                    if window_caption_button(ui, palette, CaptionKind::Maximize, is_maximized)
+                        .on_hover_text(max_tip)
+                        .clicked()
+                    {
+                        ctx.send_viewport_cmd(ViewportCommand::Maximized(!is_maximized));
+                    }
+                    if window_caption_button(ui, palette, CaptionKind::Minimize, false)
+                        .on_hover_text("Minimizar")
+                        .clicked()
+                    {
+                        ctx.send_viewport_cmd(ViewportCommand::Minimized(true));
+                    }
+                });
+            });
+        });
+}
+
+#[derive(Clone, Copy)]
+enum CaptionKind {
+    Minimize,
+    Maximize,
+    Close,
+}
+
+fn window_caption_button(
+    ui: &mut Ui,
+    palette: Palette,
+    kind: CaptionKind,
+    is_maximized: bool,
+) -> egui::Response {
+    let (rect, response) = ui.allocate_exact_size(vec2(46.0, 34.0), Sense::click());
+    let hovered = response.hovered();
+    let bg = match (kind, hovered) {
+        (CaptionKind::Close, true) => Color32::from_rgb(196, 43, 28),
+        (_, true) => palette.surface,
+        (_, false) => Color32::TRANSPARENT,
+    };
+    let fg = match (kind, hovered) {
+        (CaptionKind::Close, true) => Color32::WHITE,
+        (_, true) => palette.ink,
+        (_, false) => palette.quiet,
+    };
+    let painter = ui.painter();
+    if bg != Color32::TRANSPARENT {
+        painter.rect_filled(rect, 0, bg);
+    }
+    let c = rect.center();
+    let stroke = Stroke::new(1.25, fg);
+    match kind {
+        CaptionKind::Minimize => {
+            painter.line_segment([pos2(c.x - 5.0, c.y), pos2(c.x + 5.0, c.y)], stroke);
+        }
+        CaptionKind::Maximize => {
+            if is_maximized {
+                let back = Rect::from_center_size(pos2(c.x + 1.5, c.y - 1.5), vec2(8.0, 8.0));
+                let front = Rect::from_center_size(pos2(c.x - 1.5, c.y + 1.5), vec2(8.0, 8.0));
+                painter.rect_stroke(back, 1.0, stroke, StrokeKind::Inside);
+                painter.rect_filled(front, 1.0, if hovered { bg } else { palette.canvas });
+                painter.rect_stroke(front, 1.0, stroke, StrokeKind::Inside);
+            } else {
+                let box_rect = Rect::from_center_size(c, vec2(9.5, 9.5));
+                painter.rect_stroke(box_rect, 1.0, stroke, StrokeKind::Inside);
+            }
+        }
+        CaptionKind::Close => {
+            let d = 4.5;
+            painter.line_segment([pos2(c.x - d, c.y - d), pos2(c.x + d, c.y + d)], stroke);
+            painter.line_segment([pos2(c.x + d, c.y - d), pos2(c.x - d, c.y + d)], stroke);
+        }
+    }
+    response
+}
+
+pub(super) fn window_resize_handles(ctx: &egui::Context) {
+    let maximized = ctx.input(|i| i.viewport().maximized.unwrap_or(false));
+    let fullscreen = ctx.input(|i| i.viewport().fullscreen.unwrap_or(false));
+    if maximized || fullscreen {
+        return;
+    }
+    let Some(pos) = ctx.input(|i| i.pointer.hover_pos()) else {
+        return;
+    };
+    let rect = ctx.content_rect();
+    let edge = 5.0;
+    let left = pos.x <= rect.left() + edge;
+    let right = pos.x >= rect.right() - edge;
+    let top = pos.y <= rect.top() + edge;
+    let bottom = pos.y >= rect.bottom() - edge;
+    let dir = match (left, right, top, bottom) {
+        (true, _, true, _) => Some((ResizeDirection::NorthWest, egui::CursorIcon::ResizeNwSe)),
+        (_, true, true, _) => Some((ResizeDirection::NorthEast, egui::CursorIcon::ResizeNeSw)),
+        (true, _, _, true) => Some((ResizeDirection::SouthWest, egui::CursorIcon::ResizeNeSw)),
+        (_, true, _, true) => Some((ResizeDirection::SouthEast, egui::CursorIcon::ResizeNwSe)),
+        (true, _, _, _) => Some((ResizeDirection::West, egui::CursorIcon::ResizeHorizontal)),
+        (_, true, _, _) => Some((ResizeDirection::East, egui::CursorIcon::ResizeHorizontal)),
+        (_, _, true, _) => Some((ResizeDirection::North, egui::CursorIcon::ResizeVertical)),
+        (_, _, _, true) => Some((ResizeDirection::South, egui::CursorIcon::ResizeVertical)),
+        _ => None,
+    };
+    if let Some((direction, cursor)) = dir {
+        ctx.set_cursor_icon(cursor);
+        if ctx.input(|i| i.pointer.primary_pressed()) {
+            ctx.send_viewport_cmd(ViewportCommand::BeginResize(direction));
+        }
+    }
 }

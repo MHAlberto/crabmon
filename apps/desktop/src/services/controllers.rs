@@ -12,6 +12,7 @@ use super::{
 };
 
 const REFRESH: Duration = Duration::from_millis(50);
+const IDLE_REFRESH: Duration = Duration::from_millis(300);
 const MAX_CONTROLLERS: usize = 4;
 const STICK_DEADZONE: f32 = 0.42;
 const DPAD_AXIS_THRESHOLD: f32 = 0.50;
@@ -129,9 +130,9 @@ impl Controllers {
             .map(|(id, pad)| (usize::from(id), pad))
     }
 
-    pub fn inspect(&mut self, now: Instant, swap_ab: bool) -> ControllerStatus {
-        self.inspect_at = now + REFRESH;
-        let _ = self.pump();
+    pub fn inspect(&mut self, now: Instant, swap_ab: bool) -> (ControllerStatus, Option<String>) {
+        self.inspect_at = now + if self.watching { REFRESH } else { IDLE_REFRESH };
+        let notice = self.pump();
         let devices = self
             .backend
             .as_ref()
@@ -154,14 +155,17 @@ impl Controllers {
         let (pad_input, turbo) = active
             .map(|(_, pad)| input(pad, swap_ab))
             .unwrap_or_default();
-        ControllerStatus {
-            devices,
-            preferred: self.preferred,
-            active: active.as_ref().map(|(id, _)| *id),
-            input: pad_input,
-            turbo,
-            unavailable: self.unavailable.clone(),
-        }
+        (
+            ControllerStatus {
+                devices,
+                preferred: self.preferred,
+                active: active.as_ref().map(|(id, _)| *id),
+                input: pad_input,
+                turbo,
+                unavailable: self.unavailable.clone(),
+            },
+            notice,
+        )
     }
 
     /// Reads the active controller (combining with keyboard) and returns
