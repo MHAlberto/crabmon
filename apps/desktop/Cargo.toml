@@ -30,4 +30,4 @@ hidapi = { version = "=2.6.7", default-features = false, features = ["windows-na
 windows-sys = { version = "=0.61.2", features = ["Win32_UI_Input_KeyboardAndMouse"] }
 
 [build-dependencies]
-embed-resource = "=3.0.11"
+embed-resource = "=3.0.12"
