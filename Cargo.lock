@@ -926,7 +926,7 @@ dependencies = [
 
 [[package]]
 name = "crabmon-desktop"
-version = "0.1.5"
+version = "0.1.6"
 dependencies = [
  "blake3",
  "cpal",
@@ -949,7 +949,7 @@ dependencies = [
 
 [[package]]
 name = "crabmon-emulation"
-version = "0.1.5"
+version = "0.1.6"
 dependencies = [
  "gbc",
  "serde",
@@ -960,7 +960,7 @@ dependencies = [
 
 [[package]]
 name = "crabmon-update"
-version = "0.1.5"
+version = "0.1.6"
 dependencies = [
  "ed25519-dalek",
  "semver",
@@ -973,7 +973,7 @@ dependencies = [
 
 [[package]]
 name = "crabmon-updater"
-version = "0.1.5"
+version = "0.1.6"
 dependencies = [
  "crabmon-update",
  "tempfile",
@@ -5042,7 +5042,7 @@ checksum = "e450f9b2ed1dff33c94c12589a87338689467b9c4f5d8a5710bd09a847d2c8a7"
 
 [[package]]
 name = "xtask"
-version = "0.1.5"
+version = "0.1.6"
 dependencies = [
  "image",
  "semver",

@@ -137,9 +137,10 @@ pub(super) fn show(
         });
 
     ui.add_space(6.0);
-    let height = (ui.ctx().content_rect().height() - 186.0).max(110.0);
+    let height = (ui.ctx().content_rect().height() - 155.0).clamp(300.0, 660.0);
     ScrollArea::vertical()
         .id_salt("settings-page")
+        .min_scrolled_height(height.min(440.0))
         .max_height(height)
         .show(ui, |ui| match tab {
             Tab::General => {

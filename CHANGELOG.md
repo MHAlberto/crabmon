@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.1.6
+
+- **Corrección completa del mapeo HID Bluetooth de PlayStation 5 DualSense y PlayStation 4 DualShock 4 en Windows:** distingue el bus Bluetooth del USB para decodificar reportes `0x01` rellenados a 78 bytes por Windows (corrige el movimiento continuo hacia arriba al conectar por Bluetooth) y mapea todos los controles: cruceta (D-pad), palanca izquierda, `✕` (A), `○` y `□` (B), `△` y `Options` (Start), `Create / Share` (Select), `L1` / `R1` y `R2` (Turbo 2×).
+- **Ventana de Configuración y Controles redimensionada:** modal más amplio (`hasta 760 px`) y con mayor altura útil para que Configuración y el visualizador de Controles se vean igual de cómodos y proporcionados que Atajos.
+
+Validado en Windows x86-64 con `xtask verify` (42/42 pruebas en verde) y cartuchos sintéticos originales. Los juegos comerciales continúan en `Not tested`.
+
 ## 0.1.5
 
 - **Motor HID nativo en Windows para PlayStation 5 DualSense y PlayStation 4 DualShock 4 por Bluetooth y USB** (sin DS4Windows ni Steam Input): detecta tu mando DualSense al instante, decodifica reportes `0x01`/`0x31`/`0x11` con cruceta, stick izquierdo, botones `✕`/`○`, `L1`/`R1` y **R2 Turbo 2×**, y muestra un botón con icono de mando y punto verde (`PS5 conectado`) en la barra superior.

@@ -49,6 +49,7 @@ struct SonyHidDevice {
     id: usize,
     path: CString,
     product_id: u16,
+    is_bluetooth: bool,
     name: &'static str,
     device: HidDevice,
     last_report: Option<([u8; HID_REPORT_BUF_LEN], usize)>,
@@ -58,7 +59,9 @@ struct SonyHidDevice {
 impl SonyHidDevice {
     fn read_input(&self, swap_ab: bool) -> (Input, bool) {
         self.last_report
-            .and_then(|(buf, len)| decode_sony_hid_report(self.product_id, &buf[..len], swap_ab))
+            .and_then(|(buf, len)| {
+                decode_sony_hid_report(self.product_id, self.is_bluetooth, &buf[..len], swap_ab)
+            })
             .unwrap_or_default()
     }
 }
@@ -112,13 +115,17 @@ impl SonyHidManager {
                         continue;
                     }
                     let path = info.path().to_owned();
-                    if !present.iter().any(|(existing, _)| existing == &path) {
-                        present.push((path, info.product_id()));
+                    let path_lower = path.to_string_lossy().to_ascii_lowercase();
+                    let is_bluetooth = matches!(info.bus_type(), hidapi::BusType::Bluetooth)
+                        || path_lower.contains("bthenum")
+                        || path_lower.contains("00001124-0000-1000-8000-00805f9b34fb");
+                    if !present.iter().any(|(existing, _, _)| existing == &path) {
+                        present.push((path, info.product_id(), is_bluetooth));
                     }
                 }
 
                 self.devices.retain(|dev| {
-                    if present.iter().any(|(path, _)| path == &dev.path) {
+                    if present.iter().any(|(path, _, _)| path == &dev.path) {
                         true
                     } else {
                         disconnected.push((dev.id, dev.name));
@@ -126,7 +133,7 @@ impl SonyHidManager {
                     }
                 });
 
-                for (path, product_id) in present {
+                for (path, product_id, is_bluetooth) in present {
                     if self.devices.len() >= MAX_CONTROLLERS {
                         break;
                     }
@@ -146,6 +153,7 @@ impl SonyHidManager {
                         id,
                         path,
                         product_id,
+                        is_bluetooth,
                         name,
                         device,
                         last_report: None,
@@ -164,7 +172,13 @@ impl SonyHidManager {
                     Ok(0) => break,
                     Ok(len) => {
                         let clamped = len.min(HID_REPORT_BUF_LEN);
-                        if decode_sony_hid_report(dev.product_id, &buf[..clamped], false).is_some()
+                        if decode_sony_hid_report(
+                            dev.product_id,
+                            dev.is_bluetooth,
+                            &buf[..clamped],
+                            false,
+                        )
+                        .is_some()
                         {
                             latest_valid = Some((buf, clamped));
                         }
@@ -566,31 +580,36 @@ fn sony_hid_name(product_id: u16) -> &'static str {
     }
 }
 
-fn decode_sony_hid_report(product_id: u16, report: &[u8], swap_ab: bool) -> Option<(Input, bool)> {
+fn decode_sony_hid_report(
+    product_id: u16,
+    is_bluetooth: bool,
+    report: &[u8],
+    swap_ab: bool,
+) -> Option<(Input, bool)> {
     let report_id = *report.first()?;
-    let (lx, ly, b1, b2, r2) = match (product_id, report_id, report.len()) {
-        // DualSense Bluetooth basic report (10 bytes, <= 16)
-        (DUALSENSE_PID | DUALSENSE_EDGE_PID, 0x01, 7..=16) => (
-            report[1],
-            report[2],
-            report[5],
-            report[6],
-            report.get(9).copied().unwrap_or(0),
-        ),
-        // DualSense USB report (64 bytes, >= 48)
-        (DUALSENSE_PID | DUALSENSE_EDGE_PID, 0x01, 48..) => {
-            (report[1], report[2], report[8], report[9], report[6])
-        }
-        // DualSense Bluetooth extended report (78 bytes, >= 12)
-        (DUALSENSE_PID | DUALSENSE_EDGE_PID, 0x31, 12..) => {
-            (report[2], report[3], report[9], report[10], report[7])
-        }
-        // DualShock 4 USB / Bluetooth basic report (>= 10 bytes)
-        (DUALSHOCK4_V1_PID | DUALSHOCK4_V2_PID, 0x01, 10..) => {
+    let (lx, ly, b1, b2, r2) = match (product_id, is_bluetooth, report_id, report.len()) {
+        // DualSense Bluetooth basic report 0x01 (10 bytes payload, Windows may zero-pad to 78 bytes!)
+        (DUALSENSE_PID | DUALSENSE_EDGE_PID, true, 0x01, 10..) => {
             (report[1], report[2], report[5], report[6], report[9])
         }
-        // DualShock 4 Bluetooth extended report (>= 12 bytes)
-        (DUALSHOCK4_V1_PID | DUALSHOCK4_V2_PID, 0x11, 12..) => {
+        // DualSense Bluetooth extended report 0x31 (78 bytes)
+        (DUALSENSE_PID | DUALSENSE_EDGE_PID, true, 0x31, 12..) => {
+            (report[2], report[3], report[9], report[10], report[7])
+        }
+        // DualSense USB report 0x01 (64 bytes)
+        (DUALSENSE_PID | DUALSENSE_EDGE_PID, false, 0x01, 48..) => {
+            (report[1], report[2], report[8], report[9], report[6])
+        }
+        // DualSense short 0x01 fallback
+        (DUALSENSE_PID | DUALSENSE_EDGE_PID, false, 0x01, 10..=16) => {
+            (report[1], report[2], report[5], report[6], report[9])
+        }
+        // DualShock 4 USB / Bluetooth basic report 0x01 (>= 10 bytes, may be zero-padded on Windows)
+        (DUALSHOCK4_V1_PID | DUALSHOCK4_V2_PID, _, 0x01, 10..) => {
+            (report[1], report[2], report[5], report[6], report[9])
+        }
+        // DualShock 4 Bluetooth extended report 0x11 (>= 12 bytes)
+        (DUALSHOCK4_V1_PID | DUALSHOCK4_V2_PID, _, 0x11, 12..) => {
             (report[3], report[4], report[7], report[8], report[11])
         }
         _ => return None,
@@ -602,19 +621,21 @@ fn decode_sony_hid_report(product_id: u16, report: &[u8], swap_ab: bool) -> Opti
     let dpad_down = matches!(hat, 3..=5);
     let dpad_left = matches!(hat, 5..=7);
 
+    let square = (b1 & 0x10) != 0;
     let cross = (b1 & 0x20) != 0;
     let circle = (b1 & 0x40) != 0;
+    let triangle = (b1 & 0x80) != 0;
     let (a, b) = if swap_ab {
-        (circle, cross)
+        (circle || square, cross)
     } else {
-        (cross, circle)
+        (cross, circle || square)
     };
 
     let l = (b2 & 0x01) != 0;
     let r = (b2 & 0x02) != 0;
     let turbo = (b2 & 0x08) != 0 || r2 > HID_TRIGGER_THRESHOLD;
     let select = (b2 & 0x10) != 0;
-    let start = (b2 & 0x20) != 0;
+    let start = (b2 & 0x20) != 0 || triangle;
 
     let state = clean_socd(Input {
         up: dpad_up || ly < HID_STICK_MIN,
@@ -1077,7 +1098,7 @@ mod tests {
         report[9] = 200; // R2 analog > 115 -> turbo
 
         let (input, turbo) =
-            decode_sony_hid_report(DUALSENSE_PID, &report, false).expect("valid report");
+            decode_sony_hid_report(DUALSENSE_PID, true, &report, false).expect("valid report");
         assert!(input.a);
         assert!(!input.b);
         assert!(input.l);
@@ -1087,11 +1108,29 @@ mod tests {
         assert!(!input.up && !input.down && !input.left && !input.right);
         assert!(turbo);
 
+        // Windows zero-pads Bluetooth 0x01 reports to 78 bytes: must NOT misread byte[8]==0 as D-pad Up!
+        let mut padded = [0u8; 78];
+        padded[0] = 0x01;
+        padded[1] = 128;
+        padded[2] = 128;
+        padded[5] = 0x08 | 0x10 | 0x80; // neutral hat + Square (B) + Triangle (Start)
+        padded[6] = 0x02 | 0x10; // R1 + Create (Select)
+        padded[9] = 0;
+        let (padded_in, padded_turbo) = decode_sony_hid_report(DUALSENSE_PID, true, &padded, false)
+            .expect("valid padded bt report");
+        assert!(!padded_in.up && !padded_in.down && !padded_in.left && !padded_in.right);
+        assert!(!padded_in.a);
+        assert!(padded_in.b);
+        assert!(padded_in.start);
+        assert!(padded_in.select);
+        assert!(padded_in.r);
+        assert!(!padded_turbo);
+
         // swap_ab flips Cross/Circle between A and B
         report[5] = 0x08 | 0x40; // neutral hat + Circle
         report[9] = 115; // threshold is strictly > 115
         let (swapped, swapped_turbo) =
-            decode_sony_hid_report(DUALSENSE_EDGE_PID, &report, true).expect("valid report");
+            decode_sony_hid_report(DUALSENSE_EDGE_PID, true, &report, true).expect("valid report");
         assert!(swapped.a);
         assert!(!swapped.b);
         assert!(!swapped_turbo);
@@ -1108,7 +1147,7 @@ mod tests {
         report[10] = 0x02 | 0x10; // R1 + Create (select)
 
         let (input, turbo) =
-            decode_sony_hid_report(DUALSENSE_PID, &report, false).expect("valid report");
+            decode_sony_hid_report(DUALSENSE_PID, true, &report, false).expect("valid report");
         assert!(input.left);
         assert!(input.down);
         assert!(!input.up && !input.right);
@@ -1130,7 +1169,7 @@ mod tests {
         report[9] = 0x08 | 0x01 | 0x02; // R2 digital + L1 + R1
 
         let (input, turbo) =
-            decode_sony_hid_report(DUALSENSE_PID, &report, false).expect("valid report");
+            decode_sony_hid_report(DUALSENSE_PID, false, &report, false).expect("valid report");
         assert!(input.up);
         assert!(input.right);
         assert!(input.a);
@@ -1150,7 +1189,7 @@ mod tests {
         bt[11] = 180; // R2 > 115 -> turbo
 
         let (input, turbo) =
-            decode_sony_hid_report(DUALSHOCK4_V2_PID, &bt, false).expect("valid ds4 bt");
+            decode_sony_hid_report(DUALSHOCK4_V2_PID, true, &bt, false).expect("valid ds4 bt");
         assert!(input.up);
         assert!(input.right);
         assert!(!input.down && !input.left);
@@ -1168,7 +1207,7 @@ mod tests {
         usb[9] = 0;
 
         let (usb_input, usb_turbo) =
-            decode_sony_hid_report(DUALSHOCK4_V1_PID, &usb, true).expect("valid ds4 usb");
+            decode_sony_hid_report(DUALSHOCK4_V1_PID, false, &usb, true).expect("valid ds4 usb");
         assert!(usb_input.down);
         assert!(usb_input.left);
         assert!(usb_input.a);
@@ -1193,7 +1232,7 @@ mod tests {
         for (hat, (up, down, left, right)) in cases {
             let report = [0x01, 128, 128, 128, 128, hat, 0, 0, 0, 0];
             let (input, _) =
-                decode_sony_hid_report(DUALSENSE_PID, &report, false).expect("valid report");
+                decode_sony_hid_report(DUALSENSE_PID, true, &report, false).expect("valid report");
             assert_eq!(
                 (input.up, input.down, input.left, input.right),
                 (up, down, left, right),
@@ -1203,19 +1242,21 @@ mod tests {
 
         // Stick deadzone edges: 76..=180 neutral, 75 and 181 active
         let neutral = [0x01, 76, 180, 128, 128, 0x08, 0, 0, 0, 0];
-        let (n_in, _) = decode_sony_hid_report(DUALSENSE_PID, &neutral, false).expect("neutral");
+        let (n_in, _) =
+            decode_sony_hid_report(DUALSENSE_PID, true, &neutral, false).expect("neutral");
         assert!(!n_in.up && !n_in.down && !n_in.left && !n_in.right);
 
         // SOCD cleaning when D-pad up + stick down cancel out
         let conflict = [0x01, 128, 200, 128, 128, 0x00, 0, 0, 0, 0];
-        let (c_in, _) = decode_sony_hid_report(DUALSENSE_PID, &conflict, false).expect("socd");
+        let (c_in, _) =
+            decode_sony_hid_report(DUALSENSE_PID, true, &conflict, false).expect("socd");
         assert!(!c_in.up && !c_in.down);
 
         // Invalid / unrecognized / truncated reports
-        assert!(decode_sony_hid_report(DUALSENSE_PID, &[], false).is_none());
-        assert!(decode_sony_hid_report(DUALSENSE_PID, &[0x01, 128, 128], false).is_none());
-        assert!(decode_sony_hid_report(DUALSENSE_PID, &[0x01; 20], false).is_none());
-        assert!(decode_sony_hid_report(DUALSENSE_PID, &[0x99; 64], false).is_none());
-        assert!(decode_sony_hid_report(0x1234, &[0x01; 64], false).is_none());
+        assert!(decode_sony_hid_report(DUALSENSE_PID, true, &[], false).is_none());
+        assert!(decode_sony_hid_report(DUALSENSE_PID, true, &[0x01, 128, 128], false).is_none());
+        assert!(decode_sony_hid_report(DUALSENSE_PID, false, &[0x01; 20], false).is_none());
+        assert!(decode_sony_hid_report(DUALSENSE_PID, true, &[0x99; 64], false).is_none());
+        assert!(decode_sony_hid_report(0x1234, true, &[0x01; 64], false).is_none());
     }
 }

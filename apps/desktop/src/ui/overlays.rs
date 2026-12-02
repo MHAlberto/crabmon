@@ -31,7 +31,16 @@ impl Desktop {
             ctx.send_viewport_cmd(ViewportCommand::CursorVisible(true));
         }
         let response = Modal::new(egui::Id::new("crabmon-dialog")).show(ctx, |ui| {
-            let width = (ctx.content_rect().width() - 60.0).clamp(220.0, 560.0);
+            let max_width = match overlay {
+                Overlay::Settings => 760.0,
+                Overlay::Commands { .. } => 640.0,
+                _ => 560.0,
+            };
+            let min_width = match overlay {
+                Overlay::Settings => 360.0,
+                _ => 260.0,
+            };
+            let width = (ctx.content_rect().width() - 60.0).clamp(min_width, max_width);
             ui.set_width(width);
             ui.set_max_width(width);
             self.overlay_body(ui, snap, &overlay)
