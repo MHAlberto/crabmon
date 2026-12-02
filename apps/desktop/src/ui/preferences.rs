@@ -429,6 +429,14 @@ fn controller_panel(
             }
 
             ui.add_space(4.0);
+            ui.label(
+                RichText::new(
+                    "PlayStation: Cruceta / Stick · ✕ = A · ○/□ = B · △/Options = Start · Create = Select · L1/R1 · R2 = Turbo 2×",
+                )
+                .small()
+                .color(palette.quiet),
+            );
+            ui.add_space(4.0);
             change.changed |= ui
                 .checkbox(
                     &mut settings.swap_controller_ab,

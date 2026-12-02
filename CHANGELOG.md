@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.1.9
+
+- **Corrección de `F10` (Modo Zen):** al entrar o salir de Zen ya no aparecen dos barras de botones de minimizar/maximizar/cerrar (la ventana mantiene siempre su barra superior integrada sin reactivar decoraciones nativas de Windows).
+- **Detección real de encendido/apagado para PlayStation 5 DualSense y PS4 DualShock 4 por Bluetooth:** rastrea actividad real de reportes HID (timeout de 2.5 s) para mostrar el mando como **desconectado** cuando está apagado aunque siga vinculado en Windows, y cambiar al instante a **`PS5 conectado`** al encenderlo.
+- **Actualizaciones en 1 clic descargando e instalando el `.exe` directamente desde GitHub Releases:** descarga `CrabMon-Setup-{version}-win-x64.exe` con barra de progreso en vivo, verifica su **SHA-256 contra `SHA256SUMS.txt`**, guarda todas tus partidas y ejecuta el instalador directamente (manteniendo verificación Ed25519 cuando hay clave configurada).
+- **Mini mejoras de interfaz:** botón `×` para limpiar la búsqueda en biblioteca, truncado limpio con puntos suspensivos en subtítulos de tarjetas, soporte de atajo remapeado para salir de pantalla completa y leyenda completa del mapeo de botones PlayStation.
+
+Validado en Windows x86-64 con `xtask verify` (44/44 pruebas en verde) y cartuchos sintéticos originales. Los juegos comerciales continúan en `Not tested`.
+
 ## 0.1.6
 
 - **Corrección completa del mapeo HID Bluetooth de PlayStation 5 DualSense y PlayStation 4 DualShock 4 en Windows:** distingue el bus Bluetooth del USB para decodificar reportes `0x01` rellenados a 78 bytes por Windows (corrige el movimiento continuo hacia arriba al conectar por Bluetooth) y mapea todos los controles: cruceta (D-pad), palanca izquierda, `✕` (A), `○` y `□` (B), `△` y `Options` (Start), `Create / Share` (Select), `L1` / `R1` y `R2` (Turbo 2×).

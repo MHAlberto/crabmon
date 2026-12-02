@@ -121,27 +121,39 @@ impl Services {
     }
 
     pub fn install_update(&mut self) -> Result<(), String> {
-        let helper = std::env::current_exe()
-            .map_err(storage::display)?
-            .with_file_name("CrabMonUpdater.exe");
-        if !helper.is_file() {
-            return Err(
-                "Falta CrabMonUpdater.exe. Descarga el instalador desde GitHub Releases.".into(),
-            );
-        }
         let staged = lock(&self.shared.staged_update)
             .take()
             .ok_or("Descarga y verifica primero el instalador.")?;
+        let use_helper = staged.path().join("manifest.json").is_file();
+        let helper = use_helper
+            .then(|| {
+                std::env::current_exe()
+                    .ok()
+                    .map(|exe| exe.with_file_name("CrabMonUpdater.exe"))
+                    .filter(|path| path.is_file())
+            })
+            .flatten();
+        let installer = staged.path().join("installer.exe");
+        if helper.is_none() && !installer.is_file() {
+            *lock(&self.shared.staged_update) = Some(staged);
+            return Err("No se encontró el instalador descargado.".into());
+        }
         if let Err(error) = self.shutdown() {
             *lock(&self.shared.staged_update) = Some(staged);
             return Err(error);
         }
-        std::process::Command::new(helper)
-            .arg("--apply")
-            .arg(staged.path())
-            .arg(std::process::id().to_string())
-            .spawn()
-            .map_err(storage::display)?;
+        if let Some(helper) = helper {
+            std::process::Command::new(helper)
+                .arg("--apply")
+                .arg(staged.path())
+                .arg(std::process::id().to_string())
+                .spawn()
+                .map_err(storage::display)?;
+        } else {
+            std::process::Command::new(installer)
+                .spawn()
+                .map_err(storage::display)?;
+        }
         let _ = staged.keep();
         Ok(())
     }

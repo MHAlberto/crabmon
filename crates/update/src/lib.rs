@@ -462,6 +462,90 @@ pub fn download_verified(
     Ok(manifest)
 }
 
+pub fn parse_sha256_for_asset(sums_text: &str, filename: &str) -> Result<String, UpdateError> {
+    for line in sums_text.lines() {
+        let line = line.trim_end();
+        let Some((hash, rest)) = line.split_once(' ') else {
+            continue;
+        };
+        let Some(entry_name) = rest.strip_prefix(' ').or_else(|| rest.strip_prefix('*')) else {
+            continue;
+        };
+        if entry_name != filename {
+            continue;
+        }
+        if hash.len() != 64 || !hash.bytes().all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f')) {
+            return Err(UpdateError::Metadata("suma SHA-256 inválida"));
+        }
+        return Ok(hash.to_owned());
+    }
+    Err(UpdateError::Metadata(
+        "suma SHA-256 faltante para el instalador",
+    ))
+}
+
+pub fn download_github_installer(
+    repo: &str,
+    version: &str,
+    installed: &str,
+    mut sink: impl Write,
+    mut progress: impl FnMut(u64, u64) -> bool,
+) -> Result<(), UpdateError> {
+    if !valid_repository(repo) {
+        return Err(UpdateError::Repository);
+    }
+    let current = self::version(installed)?;
+    let candidate = self::version(version)?;
+    if !candidate.build.is_empty() || candidate <= current {
+        return Err(UpdateError::Metadata("versión de actualización inválida"));
+    }
+    let base = format!("https://github.com/{repo}/releases/download/v{candidate}");
+    let sums_bytes = small_asset(&format!("{base}/SHA256SUMS.txt"), MAX_MANIFEST)?;
+    let sums_text = std::str::from_utf8(&sums_bytes)
+        .map_err(|_| UpdateError::Metadata("SHA256SUMS.txt no es UTF-8 válido"))?;
+    let filename = format!("CrabMon-Setup-{candidate}-win-x64.exe");
+    let expected_hex = parse_sha256_for_asset(sums_text, &filename)?;
+    let expected =
+        decode_hex::<32>(&expected_hex).ok_or(UpdateError::Metadata("suma SHA-256 inválida"))?;
+    let mut response = request_asset(&download_client(), &format!("{base}/{filename}"))?;
+    let total = response
+        .headers()
+        .get("content-length")
+        .and_then(|v| v.to_str().ok())
+        .and_then(|v| v.parse::<u64>().ok())
+        .unwrap_or(0);
+    if total > MAX_ASSET_SIZE {
+        return Err(UpdateError::Asset);
+    }
+    let mut source = response.body_mut().as_reader();
+    let mut hash = Sha256::new();
+    let mut received = 0u64;
+    let mut buffer = [0u8; 32 * 1024];
+    loop {
+        let count = source.read(&mut buffer)?;
+        if count == 0 {
+            break;
+        }
+        received += count as u64;
+        if received > MAX_ASSET_SIZE
+            || (total > 0 && received > total)
+            || !progress(received, total)
+        {
+            return Err(UpdateError::Asset);
+        }
+        hash.update(&buffer[..count]);
+        sink.write_all(&buffer[..count])?;
+    }
+    if received == 0 || (total > 0 && received != total) {
+        return Err(UpdateError::Asset);
+    }
+    let actual: [u8; 32] = hash.finalize().into();
+    if actual != expected {
+        return Err(UpdateError::Asset);
+    }
+    Ok(())
+}
+
 pub fn verify_stream(
     mut source: impl Read,
     mut destination: impl Write,
@@ -608,5 +692,38 @@ mod tests {
             best.release_url,
             "https://github.com/crab/test/releases/tag/v0.1.2-beta.2"
         );
+    }
+
+    #[test]
+    fn parses_sha256sums_for_release_assets() {
+        let valid_hash = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef";
+        let other_hash = "fedcba9876543210fedcba9876543210fedcba9876543210fedcba9876543210";
+        let sums = format!(
+            "{other_hash}  CrabMon-Portable-0.2.0-win-x64.zip\n{valid_hash}  CrabMon-Setup-0.2.0-win-x64.exe\r\n"
+        );
+        assert_eq!(
+            parse_sha256_for_asset(&sums, "CrabMon-Setup-0.2.0-win-x64.exe").unwrap(),
+            valid_hash
+        );
+
+        let star_sums = format!("{valid_hash} *CrabMon-Setup-0.2.0-win-x64.exe\n");
+        assert_eq!(
+            parse_sha256_for_asset(&star_sums, "CrabMon-Setup-0.2.0-win-x64.exe").unwrap(),
+            valid_hash
+        );
+
+        assert!(parse_sha256_for_asset(&sums, "CrabMon-Setup-0.3.0-win-x64.exe").is_err());
+
+        let short_hex = "0123456789abcdef  CrabMon-Setup-0.2.0-win-x64.exe\n";
+        assert!(parse_sha256_for_asset(short_hex, "CrabMon-Setup-0.2.0-win-x64.exe").is_err());
+
+        let uppercase_hex = format!(
+            "{}  CrabMon-Setup-0.2.0-win-x64.exe\n",
+            valid_hash.to_ascii_uppercase()
+        );
+        assert!(parse_sha256_for_asset(&uppercase_hex, "CrabMon-Setup-0.2.0-win-x64.exe").is_err());
+
+        let non_hex = format!("{}g  CrabMon-Setup-0.2.0-win-x64.exe\n", &valid_hash[..63]);
+        assert!(parse_sha256_for_asset(&non_hex, "CrabMon-Setup-0.2.0-win-x64.exe").is_err());
     }
 }

@@ -147,8 +147,7 @@ pub(super) fn run(
         download: None,
         last_check,
     };
-    if !safe && worker.paths.installer_cache().is_some() && crabmon_update::configured_key().is_ok()
-    {
+    if !safe && worker.paths.installer_cache().is_some() {
         lock(&worker.shared.snapshot).update_progress = UpdateProgress::Idle;
     }
     worker.catalog_changed();
@@ -888,7 +887,6 @@ impl Worker {
             .installer_cache()
             .filter(|_| !self.safe)
             .ok_or("Usa el paquete oficial para actualizar esta instalación.")?;
-        crabmon_update::configured_key().map_err(display)?;
         let repo = crabmon_update::configured_repository()
             .ok_or("Falta el repositorio de actualizaciones.")?;
         let version = lock(&self.shared.snapshot)

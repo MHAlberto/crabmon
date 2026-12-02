@@ -182,6 +182,14 @@ impl Library {
                             .hint_text("Buscar un juego")
                             .desired_width(220.0),
                     );
+                    if !self.search.is_empty()
+                        && ui
+                            .button("×")
+                            .on_hover_text("Limpiar búsqueda")
+                            .clicked()
+                    {
+                        self.search.clear();
+                    }
                     ComboBox::from_id_salt("console-filter")
                         .selected_text(self.console.map_or_else(
                             || "Todas las consolas".to_owned(),
@@ -487,13 +495,14 @@ fn tile(ui: &mut Ui, entry: &Entry, width: f32, cover: Option<&egui::TextureHand
         Some(generation) => format!("{} · Gen. {generation}", entry.console),
         None => entry.console.to_string(),
     };
-    ui.painter_at(rect.shrink(7.0)).text(
-        rect.left_bottom() + vec2(12.0, -17.0),
-        Align2::LEFT_CENTER,
-        system,
-        FontId::proportional(12.0),
-        palette.quiet,
+    let subtitle = Rect::from_min_max(
+        rect.min + vec2(12.0, 134.0),
+        rect.right_bottom() - vec2(10.0, 8.0),
     );
+    ui.scope_builder(egui::UiBuilder::new().max_rect(subtitle), |ui| {
+        ui.set_clip_rect(subtitle);
+        ui.add(egui::Label::new(RichText::new(system).small().color(palette.quiet)).truncate());
+    });
     if entry.favorite {
         let fav_center = artwork.right_top() + vec2(-12.0, 12.0);
         ui.painter().circle_filled(

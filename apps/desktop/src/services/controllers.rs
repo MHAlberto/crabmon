@@ -34,6 +34,7 @@ const DUALSHOCK4_V2_PID: u16 = 0x09CC;
 const HID_STICK_MIN: u8 = 128 - 52;
 const HID_STICK_MAX: u8 = 128 + 52;
 const HID_TRIGGER_THRESHOLD: u8 = 115;
+const HID_ACTIVITY_TIMEOUT: Duration = Duration::from_millis(2500);
 
 #[cfg(windows)]
 const HID_ID_BASE: usize = 10_000;
@@ -53,6 +54,8 @@ struct SonyHidDevice {
     name: &'static str,
     device: HidDevice,
     last_report: Option<([u8; HID_REPORT_BUF_LEN], usize)>,
+    last_activity: Option<Instant>,
+    is_active: bool,
 }
 
 #[cfg(windows)]
@@ -128,7 +131,9 @@ impl SonyHidManager {
                     if present.iter().any(|(path, _, _)| path == &dev.path) {
                         true
                     } else {
-                        disconnected.push((dev.id, dev.name));
+                        if dev.is_active {
+                            disconnected.push((dev.id, dev.name));
+                        }
                         false
                     }
                 });
@@ -157,8 +162,9 @@ impl SonyHidManager {
                         name,
                         device,
                         last_report: None,
+                        last_activity: None,
+                        is_active: false,
                     });
-                    connected.push((id, name));
                 }
             }
         }
@@ -166,6 +172,7 @@ impl SonyHidManager {
         let mut failed_ids = Vec::new();
         for dev in &mut self.devices {
             let mut latest_valid = None;
+            let mut failed = false;
             let mut buf = [0u8; HID_REPORT_BUF_LEN];
             for _ in 0..HID_MAX_DRAIN_READS {
                 match dev.device.read(&mut buf) {
@@ -184,20 +191,35 @@ impl SonyHidManager {
                         }
                     }
                     Err(_) => {
+                        failed = true;
                         failed_ids.push(dev.id);
                         break;
                     }
                 }
             }
-            if let Some(report) = latest_valid {
-                dev.last_report = Some(report);
+            if !failed {
+                if let Some(report) = latest_valid {
+                    dev.last_activity = Some(now);
+                    dev.last_report = Some(report);
+                    if !dev.is_active {
+                        dev.is_active = true;
+                        connected.push((dev.id, dev.name));
+                    }
+                } else if dev.is_active && !is_hid_active(dev.last_activity, now) {
+                    dev.is_active = false;
+                    dev.last_report = None;
+                    dev.last_activity = None;
+                    disconnected.push((dev.id, dev.name));
+                }
             }
         }
 
         if !failed_ids.is_empty() {
             self.devices.retain(|dev| {
                 if failed_ids.contains(&dev.id) {
-                    disconnected.push((dev.id, dev.name));
+                    if dev.is_active {
+                        disconnected.push((dev.id, dev.name));
+                    }
                     false
                 } else {
                     true
@@ -282,7 +304,7 @@ impl Controllers {
         {
             self.sony_hid
                 .as_ref()
-                .is_some_and(|hid| !hid.devices.is_empty())
+                .is_some_and(|hid| hid.devices.iter().any(|dev| dev.is_active))
         }
         #[cfg(not(windows))]
         {
@@ -299,11 +321,11 @@ impl Controllers {
             return false;
         };
         #[cfg(windows)]
-        if self
-            .sony_hid
-            .as_ref()
-            .is_some_and(|hid| hid.devices.iter().any(|dev| dev.id == pref))
-        {
+        if self.sony_hid.as_ref().is_some_and(|hid| {
+            hid.devices
+                .iter()
+                .any(|dev| dev.is_active && dev.id == pref)
+        }) {
             return true;
         }
         self.backend.as_ref().is_some_and(|backend| {
@@ -376,9 +398,11 @@ impl Controllers {
             #[cfg(windows)]
             {
                 self.preferred.is_some_and(|pref| {
-                    self.sony_hid
-                        .as_ref()
-                        .is_some_and(|hid| hid.devices.iter().any(|dev| dev.id == pref))
+                    self.sony_hid.as_ref().is_some_and(|hid| {
+                        hid.devices
+                            .iter()
+                            .any(|dev| dev.is_active && dev.id == pref)
+                    })
                 })
             }
             #[cfg(not(windows))]
@@ -446,11 +470,11 @@ impl Controllers {
 
         if let Some(pref) = self.preferred {
             #[cfg(windows)]
-            if let Some(dev) = self
-                .sony_hid
-                .as_ref()
-                .and_then(|hid| hid.devices.iter().find(|dev| dev.id == pref))
-            {
+            if let Some(dev) = self.sony_hid.as_ref().and_then(|hid| {
+                hid.devices
+                    .iter()
+                    .find(|dev| dev.is_active && dev.id == pref)
+            }) {
                 return Some(ActiveController::SonyHid(dev.id, dev));
             }
 
@@ -467,7 +491,11 @@ impl Controllers {
         }
 
         #[cfg(windows)]
-        if let Some(dev) = self.sony_hid.as_ref().and_then(|hid| hid.devices.first()) {
+        if let Some(dev) = self
+            .sony_hid
+            .as_ref()
+            .and_then(|hid| hid.devices.iter().find(|dev| dev.is_active))
+        {
             return Some(ActiveController::SonyHid(dev.id, dev));
         }
 
@@ -504,7 +532,12 @@ impl Controllers {
 
         #[cfg(windows)]
         if let Some(hid) = &self.sony_hid {
-            for dev in hid.devices.iter().take(MAX_CONTROLLERS) {
+            for dev in hid
+                .devices
+                .iter()
+                .filter(|dev| dev.is_active)
+                .take(MAX_CONTROLLERS)
+            {
                 let slot = devices.len() + 1;
                 devices.push(ControllerDevice {
                     id: dev.id,
@@ -578,6 +611,10 @@ fn sony_hid_name(product_id: u16) -> &'static str {
         DUALSHOCK4_V1_PID | DUALSHOCK4_V2_PID => "PlayStation 4 DualShock 4",
         _ => "PlayStation Controller",
     }
+}
+
+fn is_hid_active(last_activity: Option<Instant>, now: Instant) -> bool {
+    last_activity.is_some_and(|t| now.saturating_duration_since(t) < HID_ACTIVITY_TIMEOUT)
 }
 
 fn decode_sony_hid_report(
@@ -1258,5 +1295,21 @@ mod tests {
         assert!(decode_sony_hid_report(DUALSENSE_PID, false, &[0x01; 20], false).is_none());
         assert!(decode_sony_hid_report(DUALSENSE_PID, true, &[0x99; 64], false).is_none());
         assert!(decode_sony_hid_report(0x1234, true, &[0x01; 64], false).is_none());
+    }
+
+    #[test]
+    fn hid_activity_tracks_powered_off_active_and_timed_out_states() {
+        let base = Instant::now();
+        // Paired in Windows Bluetooth but powered off (never emitted a report)
+        assert!(!is_hid_active(None, base));
+        // Emitted a valid report 100ms ago -> active
+        assert!(is_hid_active(Some(base), base + Duration::from_millis(100)));
+        // Exactly at timeout boundary -> inactive
+        assert!(!is_hid_active(Some(base), base + HID_ACTIVITY_TIMEOUT));
+        // Powered off / 3000ms without reports -> inactive
+        assert!(!is_hid_active(
+            Some(base),
+            base + Duration::from_millis(3000)
+        ));
     }
 }

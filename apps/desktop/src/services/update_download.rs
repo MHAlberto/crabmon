@@ -74,35 +74,53 @@ fn stage(
     progress: impl FnMut(u64, u64) -> bool,
 ) -> Result<tempfile::TempDir, String> {
     let installed = env!("CARGO_PKG_VERSION");
-    let (manifest, signature) =
-        crabmon_update::fetch_manifest(repo, version, installed, false).map_err(display)?;
-    let staging = tempfile::Builder::new()
-        .prefix("update-")
-        .tempdir_in(cache)
-        .map_err(display)?;
-    let write = |name: &str| {
+    let create_staging = || {
+        tempfile::Builder::new()
+            .prefix("update-")
+            .tempdir_in(cache)
+            .map_err(display)
+    };
+    let open_new = |dir: &Path, name: &str| {
         OpenOptions::new()
             .write(true)
             .create_new(true)
-            .open(staging.path().join(name))
+            .open(dir.join(name))
             .map_err(display)
     };
-    let mut executable = write("installer.exe")?;
-    crabmon_update::download_verified(
-        &manifest,
-        &signature,
-        repo,
-        installed,
-        false,
-        &mut executable,
-        progress,
-    )
-    .map_err(display)?;
-    executable.sync_all().map_err(display)?;
-    for (name, content) in [("manifest.json", manifest), ("manifest.sig", signature)] {
-        let mut file = write(name)?;
-        file.write_all(&content).map_err(display)?;
-        file.sync_all().map_err(display)?;
+    if crabmon_update::configured_key().is_ok() {
+        let (manifest, signature) =
+            crabmon_update::fetch_manifest(repo, version, installed, false).map_err(display)?;
+        let staging = create_staging()?;
+        let mut executable = open_new(staging.path(), "installer.exe")?;
+        crabmon_update::download_verified(
+            &manifest,
+            &signature,
+            repo,
+            installed,
+            false,
+            &mut executable,
+            progress,
+        )
+        .map_err(display)?;
+        executable.sync_all().map_err(display)?;
+        for (name, content) in [("manifest.json", manifest), ("manifest.sig", signature)] {
+            let mut file = open_new(staging.path(), name)?;
+            file.write_all(&content).map_err(display)?;
+            file.sync_all().map_err(display)?;
+        }
+        Ok(staging)
+    } else {
+        let staging = create_staging()?;
+        let mut executable = open_new(staging.path(), "installer.exe")?;
+        crabmon_update::download_github_installer(
+            repo,
+            version,
+            installed,
+            &mut executable,
+            progress,
+        )
+        .map_err(display)?;
+        executable.sync_all().map_err(display)?;
+        Ok(staging)
     }
-    Ok(staging)
 }

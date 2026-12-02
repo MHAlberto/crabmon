@@ -10,7 +10,7 @@ name = "CrabMonUpdater"
 path = "src/main.rs"
 
 [target.'cfg(windows)'.dependencies]
-crabmon-update = { path = "../../crates/update", version = "=0.1.6" }
+crabmon-update = { path = "../../crates/update", version = "=0.1.9" }
 windows-sys = { version = "=0.61.2", features = [
   "Win32_Foundation",
   "Win32_Storage_FileSystem",

@@ -358,7 +358,6 @@ impl Desktop {
             return;
         }
         self.player.zen = zen;
-        ctx.send_viewport_cmd(ViewportCommand::Decorations(!zen));
         ctx.send_viewport_cmd(ViewportCommand::CursorVisible(!self.player.immersive()));
     }
 
@@ -423,7 +422,10 @@ impl Desktop {
         let typing = ctx.egui_wants_keyboard_input() && self.library_visible;
         let chords = pressed_chords(ctx);
         for chord in chords {
-            if chord.key == Key::F11 && chord.mods.is_none() && self.player.fullscreen {
+            if self.player.fullscreen
+                && ((chord.key == Key::F11 && chord.mods.is_none())
+                    || spec(Command::Fullscreen).binding(&self.settings) == Some(chord))
+            {
                 consume(ctx, chord);
                 self.set_fullscreen(ctx, false);
                 continue;

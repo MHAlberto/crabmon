@@ -318,10 +318,9 @@ impl Desktop {
                     });
 
                 ui.add_space(8.0);
-                let signed_auto_install = crabmon_update::configured_key().is_ok();
                 if let Some(info) = &snap.update {
                     match &snap.update_progress {
-                        UpdateProgress::Idle | UpdateProgress::Failed(_) if signed_auto_install => {
+                        UpdateProgress::Idle | UpdateProgress::Failed(_) => {
                             let label = if let UpdateProgress::Failed(error) = &snap.update_progress
                             {
                                 ui.colored_label(ui.visuals().error_fg_color, error);
@@ -333,9 +332,7 @@ impl Desktop {
                                 self.send(Request::DownloadUpdate);
                             }
                         }
-                        UpdateProgress::Unavailable
-                        | UpdateProgress::Idle
-                        | UpdateProgress::Failed(_) => {
+                        UpdateProgress::Unavailable => {
                             if info.release_url.starts_with("https://github.com/")
                                 && style::primary(ui, true, "Descargar e instalar desde GitHub")
                                     .clicked()
@@ -344,13 +341,22 @@ impl Desktop {
                             }
                         }
                         UpdateProgress::Downloading { received, total } => {
+                            const MB: f64 = 1024.0 * 1024.0;
                             let progress = if *total == 0 {
-                                egui::ProgressBar::new(0.0)
-                                    .animate(true)
-                                    .text("Verificando el manifiesto…")
+                                let text = if *received == 0 {
+                                    "Preparando descarga…".to_owned()
+                                } else {
+                                    format!("Descargando… {:.1} MB", *received as f64 / MB)
+                                };
+                                egui::ProgressBar::new(0.0).animate(true).text(text)
                             } else {
                                 let ratio = (*received as f64 / *total as f64).clamp(0.0, 1.0);
-                                egui::ProgressBar::new(ratio as f32).show_percentage()
+                                egui::ProgressBar::new(ratio as f32).text(format!(
+                                    "{:.1} / {:.1} MB ({:.0}%)",
+                                    *received as f64 / MB,
+                                    *total as f64 / MB,
+                                    ratio * 100.0
+                                ))
                             };
                             ui.add(progress);
                             if ui.button("Cancelar descarga").clicked() {
@@ -365,7 +371,7 @@ impl Desktop {
                                 .small()
                                 .color(palette_colors.quiet),
                             );
-                            if style::primary(ui, true, "Instalar y cerrar CrabMon").clicked() {
+                            if style::primary(ui, true, "Instalar ahora").clicked() {
                                 return Resolution::InstallUpdate;
                             }
                         }
