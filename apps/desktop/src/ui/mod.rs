@@ -652,7 +652,8 @@ impl eframe::App for Desktop {
             && self.dialog.is_none()
         {
             ctx.set_cursor_icon(egui::CursorIcon::None);
-        } else if let Some(remaining) = self.show_notice(&ctx) {
+        }
+        if let Some(remaining) = self.show_notice(&ctx) {
             ctx.request_repaint_after(remaining);
         }
         if !self.library_visible && self.overlay.is_none() && self.dialog.is_none() && !snap.paused

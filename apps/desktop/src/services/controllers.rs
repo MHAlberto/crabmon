@@ -65,18 +65,22 @@ impl Controllers {
         }
         let mut notice = None;
         if let Some(backend) = &mut self.backend {
-            for _ in 0..256 {
+            for _ in 0..4096 {
                 let Some(event) = backend.next_event() else {
                     break;
                 };
                 match event.event {
                     EventType::Connected => {
                         let id = usize::from(event.id);
-                        let pad = backend.gamepad(event.id);
-                        let recognized = pad_family(&pad) != ControllerFamily::Generic;
-                        if self.preferred.is_none() || usable(&pad) || recognized {
+                        let preferred_connected = self.preferred.is_some_and(|pref| {
+                            backend.gamepads().any(|(device, pad)| {
+                                usize::from(device) == pref && pad.is_connected()
+                            })
+                        });
+                        if !preferred_connected {
                             self.preferred = Some(id);
                         }
+                        let pad = backend.gamepad(event.id);
                         self.inspect_at = Instant::now();
                         notice = Some(connection_notice(&pad));
                     }
@@ -165,25 +169,10 @@ impl Controllers {
     pub fn apply(&mut self, keyboard: Input, swap_ab: bool) -> (Input, bool, Option<String>) {
         let notice = self.pump();
         let Some((_, active)) = self.active() else {
-            return (keyboard, false, notice);
+            return (clean_socd(keyboard), false, notice);
         };
         let (pad, turbo) = input(active, swap_ab);
-        (
-            Input {
-                up: keyboard.up || pad.up,
-                down: keyboard.down || pad.down,
-                left: keyboard.left || pad.left,
-                right: keyboard.right || pad.right,
-                a: keyboard.a || pad.a,
-                b: keyboard.b || pad.b,
-                l: keyboard.l || pad.l,
-                r: keyboard.r || pad.r,
-                start: keyboard.start || pad.start,
-                select: keyboard.select || pad.select,
-            },
-            turbo,
-            notice,
-        )
+        (merge_input(keyboard, pad), turbo, notice)
     }
 }
 
@@ -333,6 +322,7 @@ fn decode_raw_input(
             (ControllerFamily::PlayStation, 7) => turbo = true,
             (ControllerFamily::PlayStation, 8 | 12 | 13) => select = true,
             (ControllerFamily::PlayStation, 9) => start = true,
+            (ControllerFamily::PlayStation, _) => {}
             (_, 0) => south = true,
             (_, 1) => east = true,
             (_, 4) => l = true,
@@ -366,7 +356,7 @@ fn decode_raw_input(
     } else {
         (south, east)
     };
-    let state = Input {
+    let state = clean_socd(Input {
         up: dpad_y > DPAD_AXIS_THRESHOLD || stick_y > STICK_DEADZONE,
         down: dpad_y < -DPAD_AXIS_THRESHOLD || stick_y < -STICK_DEADZONE,
         left: dpad_x < -DPAD_AXIS_THRESHOLD || stick_x < -STICK_DEADZONE,
@@ -377,12 +367,24 @@ fn decode_raw_input(
         r,
         start,
         select,
-    };
+    });
     (state, turbo)
 }
 
+fn clean_socd(mut input: Input) -> Input {
+    if input.up && input.down {
+        input.up = false;
+        input.down = false;
+    }
+    if input.left && input.right {
+        input.left = false;
+        input.right = false;
+    }
+    input
+}
+
 fn merge_input(base: Input, extra: Input) -> Input {
-    Input {
+    clean_socd(Input {
         up: base.up || extra.up,
         down: base.down || extra.down,
         left: base.left || extra.left,
@@ -393,7 +395,7 @@ fn merge_input(base: Input, extra: Input) -> Input {
         r: base.r || extra.r,
         start: base.start || extra.start,
         select: base.select || extra.select,
-    }
+    })
 }
 
 fn input(pad: Gamepad<'_>, swap_ab: bool) -> (Input, bool) {
@@ -459,7 +461,7 @@ fn input(pad: Gamepad<'_>, swap_ab: bool) -> (Input, bool) {
         turbo |= raw_turbo;
     }
 
-    (state, turbo)
+    (clean_socd(state), turbo)
 }
 
 #[cfg(test)]
@@ -558,5 +560,54 @@ mod tests {
         assert!(!swapped.a);
         assert!(swapped.b);
         assert!(analog_turbo);
+    }
+
+    #[test]
+    fn playstation_raw_unmapped_buttons_do_not_fall_through() {
+        let buttons = [
+            ((WGI_KIND_BUTTON << 16), true),     // Square (index 0)
+            ((WGI_KIND_BUTTON << 16) | 6, true), // L2 (index 6)
+        ];
+        let (input, turbo) = decode_raw_input(ControllerFamily::PlayStation, false, buttons, []);
+        assert!(!input.a);
+        assert!(!input.b);
+        assert!(!input.select);
+        assert!(!input.start);
+        assert!(!turbo);
+    }
+
+    #[test]
+    fn socd_cleaning_neutralizes_opposite_directions() {
+        let cleaned = clean_socd(Input {
+            up: true,
+            down: true,
+            left: true,
+            right: true,
+            a: true,
+            ..Input::default()
+        });
+        assert!(!cleaned.up);
+        assert!(!cleaned.down);
+        assert!(!cleaned.left);
+        assert!(!cleaned.right);
+        assert!(cleaned.a);
+
+        let merged = merge_input(
+            Input {
+                up: true,
+                left: true,
+                ..Input::default()
+            },
+            Input {
+                down: true,
+                b: true,
+                ..Input::default()
+            },
+        );
+        assert!(!merged.up);
+        assert!(!merged.down);
+        assert!(merged.left);
+        assert!(!merged.right);
+        assert!(merged.b);
     }
 }

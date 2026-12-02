@@ -27,11 +27,13 @@ fn gb(rom: &[u8]) -> Option<Console> {
 }
 
 fn gba(rom: &[u8]) -> bool {
+    if !(0xc0..=32 * 1024 * 1024).contains(&rom.len()) {
+        return false;
+    }
     let Some(header) = rom.get(0xa0..=0xbd) else {
         return false;
     };
-    rom.len() <= 32 * 1024 * 1024
-        && rom[0xb2] == 0x96
+    rom[0xb2] == 0x96
         && rom.len().is_multiple_of(2)
         && header[..29]
             .iter()

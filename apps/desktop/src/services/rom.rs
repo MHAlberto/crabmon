@@ -58,13 +58,14 @@ pub(super) fn read_rom(path: &Path) -> Result<(Entry, Vec<u8>), String> {
     let header_title = header_title.trim();
     let display_name = path.file_stem().unwrap_or_default().to_string_lossy();
     let generation = match console {
+        Console::Gb | Console::Gbc if header_title == "PM_CRYSTAL" => Some(2),
         Console::Gb | Console::Gbc if header_title.starts_with("POKEMON") => {
             ["GOLD", "SILVER", "CRYSTAL", "GLD", "SLV", "C"]
                 .into_iter()
                 .any(|suffix| {
-                    header_title
-                        .strip_prefix("POKEMON")
-                        .is_some_and(|s| s.trim() == suffix)
+                    header_title.strip_prefix("POKEMON").is_some_and(|s| {
+                        s.trim_matches(|c: char| c.is_whitespace() || c == '_') == suffix
+                    })
                 })
                 .then_some(2)
                 .or(Some(1))
@@ -99,11 +100,15 @@ pub(super) fn read_rom(path: &Path) -> Result<(Entry, Vec<u8>), String> {
 }
 
 pub(super) fn folder_roms(root: PathBuf) -> Result<Vec<PathBuf>, String> {
-    let mut pending = vec![root];
+    let mut pending = vec![(root, true)];
     let mut paths = Vec::new();
     let mut visited = 0;
-    while let Some(dir) = pending.pop() {
-        let contents = fs::read_dir(&dir).map_err(|e| format!("{}: {e}", dir.display()))?;
+    while let Some((dir, is_root)) = pending.pop() {
+        let contents = match fs::read_dir(&dir) {
+            Ok(contents) => contents,
+            Err(e) if is_root => return Err(format!("{}: {e}", dir.display())),
+            Err(_) => continue,
+        };
         for item in contents {
             visited += 1;
             if visited > MAX_IMPORT_ITEMS {
@@ -111,28 +116,27 @@ pub(super) fn folder_roms(root: PathBuf) -> Result<Vec<PathBuf>, String> {
                     "La carpeta supera el límite de {MAX_IMPORT_ITEMS} elementos."
                 ));
             }
-            let item = item.map_err(|e| e.to_string())?;
-            let kind = item.file_type().map_err(|e| e.to_string())?;
-            if kind.is_symlink() {
+            let Ok(item) = item else {
+                continue;
+            };
+            let path = item.path();
+            let Ok(meta) = fs::symlink_metadata(&path) else {
+                continue;
+            };
+            if meta.file_type().is_symlink() {
                 continue;
             }
             #[cfg(windows)]
             {
                 use std::os::windows::fs::MetadataExt;
-                if item
-                    .metadata()
-                    .map_err(|e| e.to_string())?
-                    .file_attributes()
-                    & 0x400
-                    != 0
-                {
+                if meta.file_attributes() & 0x400 != 0 {
                     continue;
                 }
             }
-            if kind.is_dir() {
-                pending.push(item.path());
-            } else if kind.is_file() && supported_extension(&item.path()) {
-                paths.push(item.path());
+            if meta.is_dir() {
+                pending.push((path, false));
+            } else if meta.is_file() && supported_extension(&path) {
+                paths.push(path);
             }
         }
     }
@@ -181,5 +185,60 @@ mod tests {
         let (second, _) = read_rom(&second).unwrap();
         assert_eq!(first.id, second.id);
         assert_eq!(second.console, Console::Gb);
+    }
+
+    fn gb_with_title(title: &str, cgb: bool) -> Vec<u8> {
+        let mut bytes = vec![0; 0x8000];
+        let limit = if cgb { 11 } else { 16 };
+        let raw = title.as_bytes();
+        bytes[0x134..0x134 + raw.len().min(limit)].copy_from_slice(&raw[..raw.len().min(limit)]);
+        if cgb {
+            bytes[0x143] = 0x80;
+        }
+        bytes[0x14d] = bytes[0x134..0x14d]
+            .iter()
+            .fold(0u8, |sum, byte| sum.wrapping_sub(*byte).wrapping_sub(1));
+        bytes
+    }
+
+    fn gba_with_code(title: &str, code: &[u8; 3]) -> Vec<u8> {
+        let mut bytes = vec![0; 512];
+        let raw = title.as_bytes();
+        bytes[0xa0..0xa0 + raw.len().min(12)].copy_from_slice(&raw[..raw.len().min(12)]);
+        bytes[0xac..0xaf].copy_from_slice(code);
+        bytes[0xb2] = 0x96;
+        bytes[0xbd] = bytes[0xa0..0xbd]
+            .iter()
+            .fold(0xe7u8, |sum, byte| sum.wrapping_sub(*byte));
+        bytes
+    }
+
+    #[test]
+    fn detects_pokemon_gen1_gen2_and_gen3_titles() {
+        let dir = tempfile::tempdir().unwrap();
+        let cases: &[(&str, Vec<u8>, Option<u8>)] = &[
+            ("red.gb", gb_with_title("POKEMON RED", false), Some(1)),
+            ("blue.gb", gb_with_title("POKEMON BLUE", false), Some(1)),
+            ("gold.gbc", gb_with_title("POKEMON_GLD", true), Some(2)),
+            ("silver.gbc", gb_with_title("POKEMON_SLV", true), Some(2)),
+            ("crystal.gbc", gb_with_title("PM_CRYSTAL", true), Some(2)),
+            (
+                "emerald.gba",
+                gba_with_code("POKEMON EMER", b"BPE"),
+                Some(3),
+            ),
+            (
+                "firered.gba",
+                gba_with_code("POKEMON FIRE", b"BPR"),
+                Some(3),
+            ),
+            ("homebrew.gb", gb_with_title("CRABMON", false), None),
+        ];
+        for (name, data, expected) in cases {
+            let path = dir.path().join(name);
+            fs::write(&path, data).unwrap();
+            let (entry, _) = read_rom(&path).unwrap();
+            assert_eq!(entry.generation, *expected, "case {name}");
+        }
     }
 }

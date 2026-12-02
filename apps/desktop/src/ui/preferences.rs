@@ -350,7 +350,7 @@ fn controller_panel(
                             ui.set_width(ui.available_width());
                             ui.label(
                                 RichText::new(
-                                    "Sin mandos detectados. Compatible con PS5 DualSense, PS4 DualShock 4 y Xbox One por USB o Bluetooth.",
+                                    "Sin mandos detectados. Compatible con PS5 DualSense, PS4 DualShock 4, Xbox One y Nintendo Switch Pro por USB o Bluetooth.",
                                 )
                                 .small()
                                 .color(palette.quiet),
@@ -469,8 +469,12 @@ fn draw_controller_visualizer(
     labels: ControllerLabels,
     connected: bool,
 ) {
-    let width = ui.available_width().max(240.0);
-    let height = 160.0;
+    let width = ui.available_width().max(1.0);
+    let pad_w = (width - 16.0).clamp(120.0, 340.0).min(width);
+    let scale = (pad_w / 300.0).clamp(0.55, 1.0);
+    let pad_h = (104.0 * scale).clamp(76.0, 104.0);
+    let bumper_h = (20.0 * scale).clamp(16.0, 20.0);
+    let height = pad_h + bumper_h + 36.0;
     let (canvas, _) = ui.allocate_exact_size(vec2(width, height), Sense::hover());
     let painter = ui.painter_at(canvas);
 
@@ -482,28 +486,43 @@ fn draw_controller_visualizer(
         StrokeKind::Inside,
     );
 
-    let pad_w = (canvas.width() - 28.0).clamp(220.0, 340.0);
-    let pad_h = 104.0;
     let body = Rect::from_center_size(
-        pos2(canvas.center().x, canvas.center().y + 12.0),
+        pos2(canvas.center().x, canvas.center().y + bumper_h * 0.6),
         vec2(pad_w, pad_h),
     );
 
     // Shoulder bumpers (L / R) and R2/RT Turbo 2x badge above the body.
-    let bumper_w = (pad_w * 0.22).clamp(48.0, 68.0);
-    let bumper_h = 20.0;
+    let bumper_margin = (pad_w * 0.05).clamp(6.0, 18.0);
+    let bumper_w = (pad_w * 0.20).clamp(30.0, 68.0);
     let shoulder_y = body.top() - bumper_h - 6.0;
+    let pill_font = (10.5 * scale).clamp(8.5, 10.5);
     let l_rect = Rect::from_min_size(
-        pos2(body.left() + 18.0, shoulder_y),
+        pos2(body.left() + bumper_margin, shoulder_y),
         vec2(bumper_w, bumper_h),
     );
     let r_rect = Rect::from_min_size(
-        pos2(body.right() - 18.0 - bumper_w, shoulder_y),
+        pos2(body.right() - bumper_margin - bumper_w, shoulder_y),
         vec2(bumper_w, bumper_h),
     );
 
-    draw_pill_button(&painter, palette, l_rect, labels.l, input.l, palette.accent);
-    draw_pill_button(&painter, palette, r_rect, labels.r, input.r, palette.accent);
+    draw_pill_button(
+        &painter,
+        palette,
+        l_rect,
+        labels.l,
+        input.l,
+        palette.accent,
+        pill_font,
+    );
+    draw_pill_button(
+        &painter,
+        palette,
+        r_rect,
+        labels.r,
+        input.r,
+        palette.accent,
+        pill_font,
+    );
 
     // Turbo 2x trigger indicator centered between shoulders.
     let turbo_label = if turbo {
@@ -511,7 +530,8 @@ fn draw_controller_visualizer(
     } else {
         format!("{} 2×", labels.turbo)
     };
-    let turbo_w = (pad_w * 0.34).clamp(84.0, 118.0);
+    let turbo_space = (pad_w - 2.0 * (bumper_margin + bumper_w) - 8.0).max(48.0);
+    let turbo_w = turbo_space.min(118.0);
     let turbo_rect = Rect::from_center_size(
         pos2(body.center().x, shoulder_y + bumper_h * 0.5),
         vec2(turbo_w, bumper_h),
@@ -523,6 +543,7 @@ fn draw_controller_visualizer(
         &turbo_label,
         turbo,
         palette.crab,
+        pill_font,
     );
 
     // Gamepad silhouette body.
@@ -531,53 +552,58 @@ fn draw_controller_visualizer(
     } else {
         Stroke::new(1.0, palette.line.gamma_multiply(0.75))
     };
+    let body_radius = (24.0 * scale).round() as u8;
     painter.rect(
         body,
-        CornerRadius::same(24),
+        CornerRadius::same(body_radius),
         palette.panel,
         body_stroke,
         StrokeKind::Inside,
     );
 
     // Left cluster: D-Pad cross.
-    let dpad_center = pos2(body.left() + pad_w * 0.21, body.center().y);
-    let arm = 21.0;
-    let thick = 20.0;
+    let dpad_center = pos2(body.left() + pad_w * 0.19, body.center().y);
+    let arm = (21.0 * scale).clamp(12.0, 21.0);
+    let thick = (20.0 * scale).clamp(12.0, 20.0);
+    let overlap = 2.0 * scale;
     let hub = Rect::from_center_size(dpad_center, vec2(thick, thick));
     painter.rect_filled(hub, CornerRadius::same(3), palette.surface);
 
+    let offset = (thick + arm) * 0.5 - overlap;
     let up_rect = Rect::from_center_size(
-        pos2(dpad_center.x, dpad_center.y - (thick + arm) * 0.5 + 2.0),
+        pos2(dpad_center.x, dpad_center.y - offset),
         vec2(thick, arm),
     );
     let down_rect = Rect::from_center_size(
-        pos2(dpad_center.x, dpad_center.y + (thick + arm) * 0.5 - 2.0),
+        pos2(dpad_center.x, dpad_center.y + offset),
         vec2(thick, arm),
     );
     let left_rect = Rect::from_center_size(
-        pos2(dpad_center.x - (thick + arm) * 0.5 + 2.0, dpad_center.y),
+        pos2(dpad_center.x - offset, dpad_center.y),
         vec2(arm, thick),
     );
     let right_rect = Rect::from_center_size(
-        pos2(dpad_center.x + (thick + arm) * 0.5 - 2.0, dpad_center.y),
+        pos2(dpad_center.x + offset, dpad_center.y),
         vec2(arm, thick),
     );
 
-    draw_dpad_arm(&painter, palette, up_rect, "▲", input.up);
-    draw_dpad_arm(&painter, palette, down_rect, "▼", input.down);
-    draw_dpad_arm(&painter, palette, left_rect, "◀", input.left);
-    draw_dpad_arm(&painter, palette, right_rect, "▶", input.right);
+    let dpad_font = (9.5 * scale).clamp(7.5, 9.5);
+    draw_dpad_arm(&painter, palette, up_rect, "▲", input.up, dpad_font);
+    draw_dpad_arm(&painter, palette, down_rect, "▼", input.down, dpad_font);
+    draw_dpad_arm(&painter, palette, left_rect, "◀", input.left, dpad_font);
+    draw_dpad_arm(&painter, palette, right_rect, "▶", input.right, dpad_font);
 
     // Center cluster: Select & Start pills.
-    let meta_w = (pad_w * 0.16).clamp(40.0, 54.0);
-    let meta_h = 18.0;
-    let meta_y = body.center().y + 16.0;
+    let meta_w = (pad_w * 0.16).clamp(26.0, 54.0);
+    let meta_h = (18.0 * scale).clamp(14.0, 18.0);
+    let meta_gap = (pad_w * 0.025).clamp(4.0, 8.0);
+    let meta_y = body.center().y + 16.0 * scale;
     let select_rect = Rect::from_center_size(
-        pos2(body.center().x - meta_w * 0.58, meta_y),
+        pos2(body.center().x - (meta_w + meta_gap) * 0.5, meta_y),
         vec2(meta_w, meta_h),
     );
     let start_rect = Rect::from_center_size(
-        pos2(body.center().x + meta_w * 0.58, meta_y),
+        pos2(body.center().x + (meta_w + meta_gap) * 0.5, meta_y),
         vec2(meta_w, meta_h),
     );
     draw_pill_button(
@@ -587,6 +613,7 @@ fn draw_controller_visualizer(
         labels.select,
         input.select,
         palette.accent,
+        pill_font,
     );
     draw_pill_button(
         &painter,
@@ -595,6 +622,7 @@ fn draw_controller_visualizer(
         labels.start,
         input.start,
         palette.accent,
+        pill_font,
     );
 
     // Subtle status label above Select/Start.
@@ -607,21 +635,27 @@ fn draw_controller_visualizer(
     };
     let status_color = if turbo { palette.crab } else { palette.quiet };
     painter.text(
-        pos2(body.center().x, body.center().y - 16.0),
+        pos2(body.center().x, body.center().y - 16.0 * scale),
         Align2::CENTER_CENTER,
         status_text,
-        FontId::proportional(11.0),
+        FontId::proportional((11.0 * scale).clamp(9.0, 11.0)),
         status_color,
     );
 
     // Right cluster: Face buttons B and A.
-    let face_center = pos2(body.right() - pad_w * 0.21, body.center().y);
-    let radius = 16.0;
-    let b_pos = pos2(face_center.x - 19.0, face_center.y + 8.0);
-    let a_pos = pos2(face_center.x + 19.0, face_center.y - 8.0);
+    let face_center = pos2(body.right() - pad_w * 0.19, body.center().y);
+    let radius = (16.0 * scale).clamp(10.0, 16.0);
+    let face_dx = (19.0 * scale).clamp(11.5, 19.0);
+    let face_dy = (8.0 * scale).clamp(5.0, 8.0);
+    let b_pos = pos2(face_center.x - face_dx, face_center.y + face_dy);
+    let a_pos = pos2(face_center.x + face_dx, face_center.y - face_dy);
 
-    draw_face_button(&painter, palette, b_pos, radius, labels.b, "B", input.b);
-    draw_face_button(&painter, palette, a_pos, radius, labels.a, "A", input.a);
+    draw_face_button(
+        &painter, palette, b_pos, radius, labels.b, "B", input.b, scale,
+    );
+    draw_face_button(
+        &painter, palette, a_pos, radius, labels.a, "A", input.a, scale,
+    );
 }
 
 fn draw_pill_button(
@@ -631,6 +665,7 @@ fn draw_pill_button(
     label: &str,
     pressed: bool,
     active_tint: Color32,
+    font_size: f32,
 ) {
     let (fill, stroke, text_color) = if pressed {
         (
@@ -656,7 +691,7 @@ fn draw_pill_button(
         rect.center(),
         Align2::CENTER_CENTER,
         label,
-        FontId::proportional(10.5),
+        FontId::proportional(font_size),
         text_color,
     );
 }
@@ -667,6 +702,7 @@ fn draw_dpad_arm(
     rect: Rect,
     glyph: &str,
     pressed: bool,
+    font_size: f32,
 ) {
     let (fill, stroke, text_color) = if pressed {
         (
@@ -692,11 +728,12 @@ fn draw_dpad_arm(
         rect.center(),
         Align2::CENTER_CENTER,
         glyph,
-        FontId::proportional(9.5),
+        FontId::proportional(font_size),
         text_color,
     );
 }
 
+#[allow(clippy::too_many_arguments)]
 fn draw_face_button(
     painter: &egui::Painter,
     palette: Palette,
@@ -705,6 +742,7 @@ fn draw_face_button(
     label: &str,
     gba_hint: &str,
     pressed: bool,
+    scale: f32,
 ) {
     let (fill, stroke, text_color) = if pressed {
         (
@@ -720,15 +758,15 @@ fn draw_face_button(
         center,
         Align2::CENTER_CENTER,
         label,
-        FontId::proportional(13.0),
+        FontId::proportional((13.0 * scale).clamp(9.5, 13.0)),
         text_color,
     );
     if label != gba_hint {
         painter.text(
-            center + Vec2::new(0.0, radius + 9.0),
+            center + Vec2::new(0.0, radius + (9.0 * scale).clamp(6.0, 9.0)),
             Align2::CENTER_CENTER,
             gba_hint,
-            FontId::proportional(9.5),
+            FontId::proportional((9.5 * scale).clamp(7.5, 9.5)),
             palette.quiet,
         );
     }

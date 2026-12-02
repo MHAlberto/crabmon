@@ -24,15 +24,15 @@ Emulador nativo para **Windows x86-64** con biblioteca local para **Game Boy**, 
 
 ## ¿Qué es CrabMon?
 
-**CrabMon** es un emulador nativo de escritorio para Windows x86-64 pensado para abrir tus propios cartuchos y jugar sin distracciones. Combina una biblioteca local, guardado independiente de batería y estados instantáneos, modo **Arcade** con skins configurables y modo **Zen** para dejar la pantalla solo con el juego.
+**CrabMon** es un emulador nativo de escritorio para Windows x86-64 pensado para abrir tus propios cartuchos y jugar sin distracciones. Combina una biblioteca local, guardado independiente de batería y estados instantáneos, **Marco de estudio** con acabados configurables y modo **Zen** para dejar la pantalla solo con el juego.
 
 ![Biblioteca de CrabMon en Windows con los cartuchos sintéticos de prueba](website/assets/biblioteca.png)
 
 ### Características principales (`v0.1.2`)
 
-- **Local-first y sin telemetría:** funciona 100% sin cuenta ni conexión. Las consultas de actualización en GitHub solo ocurren cuando pulsas **Buscar actualizaciones**.
+- **Local-first y sin telemetría:** funciona 100% sin cuenta ni conexión. Las consultas de actualización en GitHub solo ocurren cuando pulsas **Actualizaciones** o si activas la comprobación opcional en **Configuración**.
 - **Biblioteca local y continuidad:** arrastra ROMs `.gb`, `.gbc` o `.gba`, importa carpetas completas (`Ctrl+Shift+O`), marca favoritos, filtra por consola y retoma tu partida con **Continuar**.
-- **Modos de pantalla sin distracciones:** alterna **Modo Zen** (`F10`), **Pantalla completa** (`F11`) y **Modo Arcade** (`F2`) con marcos **Clásico**, **Marfil** y **Grafito**, conservando las proporciones del juego.
+- **Modos de pantalla sin distracciones:** alterna **Modo Zen** (`F10`), **Pantalla completa** (`F11`) y **Marco de estudio** (`F2`) con los acabados **Estudio oscuro**, **Papel claro** y **Noche OLED**, conservando las proporciones del juego.
 - **Mandos y controles claros:** detección y prueba de mandos en **Controles** (incluyendo soporte opcional en segundo plano), además de paleta de comandos (`Ctrl+Shift+P`) y guía de atajos (`F1`).
 - **Velocidad y audio controlados:** cambia entre `1×`, `2×`, `4×`, `8×` y **Sin límite** (con `Tab` para alternar `1×`/`2×`), muestra FPS de emulación y elige si pausar o mantener el juego activo en segundo plano.
 - **Guardados seguros e independientes:** la batería del cartucho se conserva separada de las ranuras de estado instantáneo (`F5`/`F6`/`F8`). Desinstalar conserva tus partidas.
@@ -58,7 +58,7 @@ Descarga el instalador por usuario o el ZIP portable (con verificación `SHA256S
 | --- | --- |
 | Abrir ROM / Importar carpeta | `Ctrl+O` · `Ctrl+Shift+O` |
 | Paleta de comandos / Atajos | `Ctrl+Shift+P` · `F1` |
-| Modo Arcade / Zen / Pantalla completa | `F2` · `F10` · `F11` |
+| Marco de estudio / Zen / Pantalla completa | `F2` · `F10` · `F11` |
 | Alternar velocidad `1×` / `2×` | `Tab` |
 | Guardar estado / Cambiar ranura / Cargar | `F5` · `F6` · `F8` |
 | Cruceta / A y B / L y R | Flechas · `Z` / `X` · `Q` / `E` |

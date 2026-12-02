@@ -141,46 +141,68 @@ impl Player {
                             ui.label(RichText::new(label).monospace().weak())
                                 .on_hover_text("Fotogramas emulados por segundo");
                         }
-                        egui::ComboBox::from_id_salt("player-speed")
-                            .selected_text(format!("Velocidad {}", speed_label(snap.speed)))
-                            .show_ui(ui, |ui| {
-                                for speed in [1, 2, 4, 8, 0] {
-                                    if ui
-                                        .selectable_label(snap.speed == speed, speed_label(speed))
-                                        .clicked()
-                                    {
-                                        action = Some(Action::Request(Request::Speed(speed)));
-                                    }
-                                }
-                                ui.separator();
-                                let mut show_fps = settings.show_fps;
-                                if ui.checkbox(&mut show_fps, "Mostrar FPS").changed() {
-                                    action = Some(Action::ShowFps(show_fps));
-                                }
-                            });
-                        for (label, command) in [
-                            (
-                                if snap.paused { "Reanudar" } else { "Pausa" },
-                                Command::Pause,
-                            ),
-                            ("Controles", Command::Controls),
-                            ("Atajos", Command::Shortcuts),
-                            ("Pantalla completa", Command::Fullscreen),
-                        ] {
+                        ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                             if ui
-                                .add_enabled(command.enabled(snap, 0), egui::Button::new(label))
+                                .add_enabled(
+                                    Command::Fullscreen.enabled(snap, 0),
+                                    egui::Button::new("Pantalla completa"),
+                                )
                                 .clicked()
                             {
-                                action = Some(Action::Command(command));
+                                action = Some(Action::Command(Command::Fullscreen));
                             }
-                        }
-                        if ui
-                            .selectable_label(arcade, "Arcade")
-                            .on_hover_text("F2")
-                            .clicked()
-                        {
-                            action = Some(Action::Command(Command::View));
-                        }
+                            let studio_button = if arcade {
+                                egui::Button::new(
+                                    RichText::new("Estudio").strong().color(palette.ink),
+                                )
+                                .fill(palette.accent.gamma_multiply(0.20))
+                                .stroke(Stroke::new(1.0, palette.accent))
+                            } else {
+                                egui::Button::new("Estudio")
+                            };
+                            if ui
+                                .add_enabled(Command::View.enabled(snap, 0), studio_button)
+                                .on_hover_text("F2")
+                                .clicked()
+                            {
+                                action = Some(Action::Command(Command::View));
+                            }
+                            for (label, command) in [
+                                ("Atajos", Command::Shortcuts),
+                                ("Controles", Command::Controls),
+                                (
+                                    if snap.paused { "Reanudar" } else { "Pausa" },
+                                    Command::Pause,
+                                ),
+                            ] {
+                                if ui
+                                    .add_enabled(command.enabled(snap, 0), egui::Button::new(label))
+                                    .clicked()
+                                {
+                                    action = Some(Action::Command(command));
+                                }
+                            }
+                            egui::ComboBox::from_id_salt("player-speed")
+                                .selected_text(format!("Velocidad {}", speed_label(snap.speed)))
+                                .show_ui(ui, |ui| {
+                                    for speed in [1, 2, 4, 8, 0] {
+                                        if ui
+                                            .selectable_label(
+                                                snap.speed == speed,
+                                                speed_label(speed),
+                                            )
+                                            .clicked()
+                                        {
+                                            action = Some(Action::Request(Request::Speed(speed)));
+                                        }
+                                    }
+                                    ui.separator();
+                                    let mut show_fps = settings.show_fps;
+                                    if ui.checkbox(&mut show_fps, "Mostrar FPS").changed() {
+                                        action = Some(Action::ShowFps(show_fps));
+                                    }
+                                });
+                        });
                     });
                 });
         }
@@ -322,10 +344,10 @@ fn speed_label(speed: u8) -> &'static str {
 fn directional_pad(ui: &mut Ui, input: &mut Input) {
     egui::Grid::new("arcade-direction-pad").show(ui, |ui| {
         ui.label("");
-        input.up = held(ui, "^", 24.0);
+        input.up = held(ui, "▲", 24.0);
         ui.end_row();
         input.left = held(ui, "◀", 24.0);
-        input.down = held(ui, "v", 24.0);
+        input.down = held(ui, "▼", 24.0);
         input.right = held(ui, "▶", 24.0);
         ui.end_row();
     });
@@ -338,15 +360,11 @@ fn held(ui: &mut Ui, label: &str, width: f32) -> bool {
 
 fn arcade_button(ui: &mut Ui, label: &str, cabinet: &Cabinet) -> bool {
     ui.add(
-        egui::Button::new(
-            RichText::new(label)
-                .strong()
-                .color(Color32::from_rgb(28, 23, 31)),
-        )
-        .fill(cabinet.accent)
-        .stroke(Stroke::new(1.0, cabinet.border))
-        .corner_radius(18)
-        .min_size(vec2(36.0, 36.0)),
+        egui::Button::new(RichText::new(label).strong().color(cabinet.on_accent))
+            .fill(cabinet.accent)
+            .stroke(Stroke::new(1.0, cabinet.border))
+            .corner_radius(18)
+            .min_size(vec2(36.0, 36.0)),
     )
     .is_pointer_button_down_on()
 }

@@ -164,7 +164,7 @@ impl Desktop {
                     return Resolution::Close;
                 }
                 let mut result = Resolution::Keep;
-                let tile_width = ((ui.available_width() - 16.0) / 3.0).max(88.0);
+                let tile_width = ((ui.available_width() - 16.0) / 3.0).max(56.0);
                 for row in 0..3 {
                     ui.horizontal(|ui| {
                         ui.spacing_mut().item_spacing.x = 8.0;

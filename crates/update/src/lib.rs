@@ -131,6 +131,17 @@ fn client() -> ureq::Agent {
         .into()
 }
 
+fn download_client() -> ureq::Agent {
+    ureq::Agent::config_builder()
+        .https_only(true)
+        .max_redirects(0)
+        .timeout_connect(Some(Duration::from_secs(30)))
+        .timeout_recv_response(Some(Duration::from_secs(30)))
+        .timeout_recv_body(Some(Duration::from_secs(60)))
+        .build()
+        .into()
+}
+
 pub fn check_latest(repo: &str, installed: &str) -> Result<Option<ReleaseInfo>, UpdateError> {
     if !valid_repository(repo) {
         return Err(UpdateError::Repository);
@@ -173,6 +184,7 @@ pub fn check_latest(repo: &str, installed: &str) -> Result<Option<ReleaseInfo>, 
     if release.draft
         || release.prerelease
         || !available.pre.is_empty()
+        || !available.build.is_empty()
         || available <= version(installed)?
     {
         return Ok(None);
@@ -298,8 +310,10 @@ fn permitted_asset_redirect(location: &str) -> bool {
     })
 }
 
-fn request_asset(url: &str) -> Result<ureq::http::Response<ureq::Body>, UpdateError> {
-    let agent = client();
+fn request_asset(
+    agent: &ureq::Agent,
+    url: &str,
+) -> Result<ureq::http::Response<ureq::Body>, UpdateError> {
     let request = |url: &str| {
         agent
             .get(url)
@@ -328,7 +342,7 @@ fn request_asset(url: &str) -> Result<ureq::http::Response<ureq::Body>, UpdateEr
 }
 
 fn small_asset(url: &str, limit: usize) -> Result<Vec<u8>, UpdateError> {
-    let mut response = request_asset(url)?;
+    let mut response = request_asset(&client(), url)?;
     let mut bytes = Vec::new();
     response
         .body_mut()
@@ -377,7 +391,7 @@ pub fn download_verified(
     progress: impl FnMut(u64, u64) -> bool,
 ) -> Result<Manifest, UpdateError> {
     let manifest = verify_manifest(bytes, signed, &configured_key()?, repo, installed, portable)?;
-    let mut response = request_asset(&manifest.asset_url)?;
+    let mut response = request_asset(&download_client(), &manifest.asset_url)?;
     verify_stream(
         response.body_mut().as_reader(),
         destination,

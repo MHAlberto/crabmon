@@ -146,7 +146,9 @@ impl Paths {
             if previous == bytes {
                 return Ok(());
             }
-            if previous.len() != bytes.len() {
+            let eeprom_resize =
+                matches!(previous.len(), 512 | 8192) && matches!(bytes.len(), 512 | 8192);
+            if previous.len() != bytes.len() && !eeprom_resize {
                 return Err(format!(
                     "Formato de guardado incompatible en {}. Se conservó la partida anterior.",
                     dest.display()
@@ -179,9 +181,6 @@ impl Paths {
         let json = serde_json::to_vec(&header).map_err(display)?;
         let length = (json.len() as u32).to_le_bytes();
         let dest = self.state_path(entry, slot);
-        if let Some(previous) = optional(&dest, MAX_STATE + MAX_STATE_HEADER as u64 + 12)? {
-            state_payload(&previous, core, entry)?;
-        }
         atomic_parts(&dest, &[STATE_MAGIC, &length, &json, &payload])
     }
 
@@ -231,8 +230,9 @@ impl Paths {
     }
 
     pub fn screenshot(&self, id: &str, frame: &VideoFrame) -> Result<PathBuf> {
+        let prefix = id.get(..12).unwrap_or(id);
         let file = tempfile::Builder::new()
-            .prefix(&format!("{}-{}-", &id[..12], unix_time()))
+            .prefix(&format!("{prefix}-{}-", unix_time()))
             .suffix(".png")
             .tempfile_in(self.data.join("screenshots"))
             .map_err(display)?;
@@ -306,9 +306,8 @@ fn rotate_battery_backups(dir: &Path, previous: &[u8], format_name: impl Fn(usiz
     }
     for n in (1..MAX_BATTERY_BACKUPS).rev() {
         let src = dir.join(format_name(n));
-        if let Ok(Some(old)) = optional(&src, MAX_BATTERY) {
-            let _ = atomic_write(&dir.join(format_name(n + 1)), &old);
-        }
+        let dst = dir.join(format_name(n + 1));
+        let _ = fs::rename(&src, &dst);
     }
     let _ = atomic_write(&dir.join(format_name(1)), previous);
 }
@@ -531,5 +530,139 @@ mod tests {
         assert!(catalog.get(&entry.id).is_err());
         assert_eq!(fs::read(entry.path).unwrap(), [1, 2]);
         assert_eq!(paths.read_battery(&entry.id).unwrap().unwrap(), [3]);
+    }
+
+    struct FakeCore {
+        version: &'static str,
+        state: Vec<u8>,
+    }
+
+    impl EmulatorCore for FakeCore {
+        fn run_frame(&mut self) {}
+        fn frames(&self) -> &[VideoFrame] {
+            &[]
+        }
+        fn drain_audio(&mut self, _output: &mut Vec<[f32; 2]>) {}
+        fn sample_rate(&self) -> u32 {
+            48_000
+        }
+        fn set_input(&mut self, _input: crabmon_emulation::Input) {}
+        fn capabilities(&self) -> crabmon_emulation::Capabilities {
+            crabmon_emulation::Capabilities {
+                battery: false,
+                states: true,
+                rtc: false,
+            }
+        }
+        fn console(&self) -> crabmon_emulation::Console {
+            crabmon_emulation::Console::Gb
+        }
+        fn id(&self) -> &'static str {
+            "fake"
+        }
+        fn version(&self) -> &'static str {
+            self.version
+        }
+        fn fps(&self) -> f64 {
+            60.0
+        }
+        fn battery_save(
+            &mut self,
+        ) -> std::result::Result<Option<Vec<u8>>, crabmon_emulation::CoreError> {
+            Ok(None)
+        }
+        fn restore_battery(
+            &mut self,
+            _data: &[u8],
+        ) -> std::result::Result<(), crabmon_emulation::CoreError> {
+            Ok(())
+        }
+        fn save_state(&mut self) -> std::result::Result<Vec<u8>, crabmon_emulation::CoreError> {
+            Ok(self.state.clone())
+        }
+        fn load_state(
+            &mut self,
+            data: &[u8],
+        ) -> std::result::Result<(), crabmon_emulation::CoreError> {
+            self.state = data.to_vec();
+            Ok(())
+        }
+    }
+
+    #[test]
+    fn save_state_overwrites_corrupted_and_older_version_slots() {
+        let dir = tempfile::tempdir().unwrap();
+        let paths = test_paths(dir.path());
+        paths.prepare().unwrap();
+        let entry = Entry {
+            id: "d".repeat(64),
+            title: "Test".into(),
+            console: crabmon_emulation::Console::Gb,
+            path: dir.path().join("test.gb"),
+            favorite: false,
+            play_seconds: 0,
+            last_played: None,
+            generation: None,
+            cover: None,
+            cover_revision: 0,
+        };
+
+        // 1. Overwrite a corrupted .crabstate file.
+        let slot_path = paths.state_path(&entry, Some(1));
+        fs::write(&slot_path, b"corrupted garbage bytes").unwrap();
+        let mut v1 = FakeCore {
+            version: "1.0.0",
+            state: vec![1, 2, 3, 4],
+        };
+        paths.save_state(&mut v1, &entry, Some(1)).unwrap();
+
+        // 2. Overwrite an older engine_version .crabstate file.
+        let mut v2 = FakeCore {
+            version: "2.0.0",
+            state: vec![9, 8, 7, 6],
+        };
+        paths.save_state(&mut v2, &entry, Some(1)).unwrap();
+
+        let mut loaded = FakeCore {
+            version: "2.0.0",
+            state: Vec::new(),
+        };
+        assert!(paths.load_state(&mut loaded, &entry, Some(1)).unwrap());
+        assert_eq!(loaded.state, vec![9, 8, 7, 6]);
+    }
+
+    #[test]
+    fn battery_allows_gba_eeprom_512_and_8192_resize_with_backup_rotation() {
+        let dir = tempfile::tempdir().unwrap();
+        let paths = test_paths(dir.path());
+        paths.prepare().unwrap();
+        let id = "e".repeat(64);
+
+        let small = vec![0xAA; 512];
+        let large = vec![0xBB; 8192];
+        let small_next = vec![0xCC; 512];
+
+        paths.write_battery(&id, &small).unwrap();
+        paths.write_battery(&id, &large).unwrap();
+        assert_eq!(paths.read_battery(&id).unwrap().unwrap(), large);
+        assert_eq!(
+            fs::read(paths.data.join(format!("saves/{id}.sav.bak1"))).unwrap(),
+            small
+        );
+        assert_eq!(
+            fs::read(paths.data.join(format!("backups/{id}.1.sav"))).unwrap(),
+            small
+        );
+
+        paths.write_battery(&id, &small_next).unwrap();
+        assert_eq!(paths.read_battery(&id).unwrap().unwrap(), small_next);
+        assert_eq!(
+            fs::read(paths.data.join(format!("saves/{id}.sav.bak1"))).unwrap(),
+            large
+        );
+        assert_eq!(
+            fs::read(paths.data.join(format!("saves/{id}.sav.bak2"))).unwrap(),
+            small
+        );
     }
 }

@@ -6,13 +6,19 @@ pub(super) struct Cabinet {
     pub bezel: Color32,
     pub border: Color32,
     pub accent: Color32,
+    pub on_accent: Color32,
 }
 
 impl Cabinet {
     pub fn new(settings: &Settings) -> Self {
         let (body, bezel, border, accent) = match settings.arcade_skin {
             // Studio dark (CrabPDF-inspired slate matte frame)
-            ArcadeSkin::Classic => ([25, 28, 33], [34, 38, 44], [54, 60, 69], [151, 184, 233]),
+            ArcadeSkin::Classic => (
+                [25, 28, 33],
+                [34, 38, 44],
+                [54, 60, 69],
+                settings.arcade_color,
+            ),
             // Paper / Light studio frame
             ArcadeSkin::Ivory => (
                 [234, 236, 239],
@@ -24,11 +30,20 @@ impl Cabinet {
             ArcadeSkin::Graphite => ([16, 18, 22], [24, 27, 33], [46, 51, 60], [240, 106, 60]),
         };
         let rgb = |[r, g, b]: [u8; 3]| Color32::from_rgb(r, g, b);
+        let luminance = 0.299 * f32::from(accent[0])
+            + 0.587 * f32::from(accent[1])
+            + 0.114 * f32::from(accent[2]);
+        let on_accent = if luminance < 145.0 {
+            Color32::WHITE
+        } else {
+            Color32::from_rgb(19, 24, 32)
+        };
         Self {
             body: rgb(body),
             bezel: rgb(bezel),
             border: rgb(border),
             accent: rgb(accent),
+            on_accent,
         }
     }
 

@@ -93,17 +93,22 @@ impl EmulatorCore for Gb {
     }
 
     fn drain_audio(&mut self, output: &mut Vec<[f32; 2]>) {
-        let frames = self
-            .engine
-            .core_mut()
-            .mmu_mut()
-            .audio_mut()
-            .read_samples_f32(&mut self.audio);
-        output.extend(
-            self.audio[..frames * 2]
-                .chunks_exact(2)
-                .map(|lr| [lr[0], lr[1]]),
-        );
+        for _ in 0..16 {
+            let frames = self
+                .engine
+                .core_mut()
+                .mmu_mut()
+                .audio_mut()
+                .read_samples_f32(&mut self.audio);
+            if frames == 0 {
+                break;
+            }
+            output.extend(
+                self.audio[..frames * 2]
+                    .chunks_exact(2)
+                    .map(|lr| [lr[0], lr[1]]),
+            );
+        }
     }
 
     fn sample_rate(&self) -> u32 {
@@ -173,6 +178,17 @@ impl EmulatorCore for Gb {
         }
         self.engine.load_state(data).map_err(CoreError::State)?;
         self.cycle_carry = MachineCycles::ZERO;
+        for _ in 0..16 {
+            let frames = self
+                .engine
+                .core_mut()
+                .mmu_mut()
+                .audio_mut()
+                .read_samples_f32(&mut self.audio);
+            if frames == 0 {
+                break;
+            }
+        }
         self.update_frame();
         Ok(())
     }

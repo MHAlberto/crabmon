@@ -124,7 +124,7 @@ pub(super) const SPECS: &[Spec] = &[
         View,
         "view",
         "Cambiar modo visual",
-        "Alternar entre el reproductor estándar y arcade",
+        "Alternar entre el reproductor estándar y estudio",
         "Vista",
         Some("F2")
     ),
@@ -133,7 +133,7 @@ pub(super) const SPECS: &[Spec] = &[
         "save",
         "Guardar estado",
         "Guardar en la ranura activa",
-        "Partidas",
+        "Guardados",
         Some("F5")
     ),
     spec!(
@@ -141,7 +141,7 @@ pub(super) const SPECS: &[Spec] = &[
         "slot",
         "Seleccionar ranura",
         "Elegir una ranura de guardado",
-        "Partidas",
+        "Guardados",
         Some("F6")
     ),
     spec!(
@@ -149,7 +149,7 @@ pub(super) const SPECS: &[Spec] = &[
         "load",
         "Cargar estado",
         "Restaurar el estado de la ranura activa",
-        "Partidas",
+        "Guardados",
         Some("F8")
     ),
     spec!(
@@ -157,7 +157,7 @@ pub(super) const SPECS: &[Spec] = &[
         "recovery",
         "Cargar recuperación",
         "Restaurar el punto de recuperación de este juego",
-        "Partidas",
+        "Guardados",
         None
     ),
     spec!(

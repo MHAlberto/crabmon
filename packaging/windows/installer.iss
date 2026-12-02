@@ -50,7 +50,7 @@ Name: fileassoc; Description: "{cm:AddOpenWith}"; Flags: unchecked
 
 [Files]
 Source: "{#StageDir}\CrabMon.exe"; DestDir: "{app}"; Flags: ignoreversion
-Source: "{#StageDir}\CrabMonUpdater.exe"; DestDir: "{app}"; Flags: ignoreversion skipifsourcedoesntexist
+Source: "{#StageDir}\CrabMonUpdater.exe"; DestDir: "{app}"; Flags: ignoreversion restartreplace skipifsourcedoesntexist
 Source: "{#StageDir}\LICENSE.txt"; DestDir: "{app}"; Flags: ignoreversion
 Source: "{#StageDir}\THIRD_PARTY_NOTICES.txt"; DestDir: "{app}"; Flags: ignoreversion
 
