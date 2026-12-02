@@ -1,61 +1,75 @@
     <div class="shell reading">
       <header class="page-heading">
         <h1>Hoja de ruta</h1>
-        <p>De la primera compilación de Windows a CrabMon 1.0.0. Los hitos avanzan cuando cumplen sus criterios de validación.</p>
+        <p>De la primera compilación de Windows a CrabMon 1.0.0: todas las consolas clásicas hasta antes de Nintendo Switch, mandos plug-and-play y diseño sobrio.</p>
       </header>
       <section class="section">
-        <h2>Hitos de desarrollo</h2>
+        <h2>Hitos de desarrollo (0.1 → 1.0)</h2>
         <ol class="timeline">
           <li>
-            <span class="version-number">0.1.0</span>
+            <span class="version-number">0.1</span>
             <div>
-              <h3>Base para Windows</h3>
-              <p>La biblioteca, los motores GB, GBC y GBA y los paquetes se probaron localmente con cartuchos sintéticos en Windows 10. Queda validar Windows 11, ampliar las pruebas con ROMs obtenidas legalmente y comprobar una actualización firmada de extremo a extremo.</p>
+              <h3>Base nativa GB · GBC · GBA y diseño CrabPDF</h3>
+              <p>Biblioteca local, motores Game Boy, Game Boy Color y Game Boy Advance con cartuchos sintéticos, nueva mascota oficial, estética grafito/pizarra inspirada en CrabPDF, instalador Windows x64 y paquete portable.</p>
             </div>
           </li>
           <li>
-            <span class="version-number">0.1.1</span>
+            <span class="version-number">0.2</span>
             <div>
-              <h3>Controles y experiencia de juego</h3>
-              <p>Facilitar el regreso a la biblioteca, mejorar el marco Arcade y la vista de pantalla completa, y probar la detección de mandos de PlayStation, Xbox y Switch Pro por modelo y conexión.</p>
+              <h3>Mandos plug-and-play (PS5 · PS4 · 4× Xbox One) y funciones RPG</h3>
+              <p>Detección automática al encender mandos de PlayStation 5 (DualSense), PlayStation 4 (DualShock 4), hasta 4 mandos de Xbox One/Series y Switch Pro en Windows sin software externo, atajo de aceleración en gatillo (R2/RT), RTC de GBA/GBC, estados instantáneos con miniaturas y copias de seguridad automáticas de batería.</p>
             </div>
           </li>
           <li>
-            <span class="version-number">0.2.0</span>
+            <span class="version-number">0.3</span>
             <div>
-              <h3>Emulación y recuperación</h3>
-              <p>Implementar y probar el RTC de GBA, ampliar la matriz de juegos, medir arranque y latencia, y reforzar la recuperación de partidas y biblioteca.</p>
+              <h3>Shaders LCD/CRT, Cable Link y biblioteca avanzada</h3>
+              <p>Shaders GPU en <code>wgpu</code> (rejilla LCD de GB/GBC/GBA, corrección de color y CRT suave), emulación de Cable Link local para intercambios y combates, colecciones personalizadas y estadísticas de juego.</p>
             </div>
           </li>
           <li>
-            <span class="version-number">0.3.0</span>
+            <span class="version-number">0.4</span>
             <div>
-              <h3>Nintendo DS experimental</h3>
-              <p>Evaluar un motor compatible con la distribución del proyecto. Probar doble pantalla, controles táctiles, audio y guardado con cartuchos redistribuibles antes de ampliar la compatibilidad.</p>
+              <h3>Consolas de sobremesa clásicas: NES · SNES · N64</h3>
+              <p>Adaptadores independientes para NES, Super Nintendo y Nintendo 64 con multijugador real hasta 4 mandos simultáneos y perfiles de mapeo contextuales por consola.</p>
             </div>
           </li>
           <li>
-            <span class="version-number">0.4.0</span>
+            <span class="version-number">0.5</span>
             <div>
-              <h3>Base multiplataforma</h3>
-              <p>Evaluar compilaciones para Linux y macOS. Probar instalación, mandos, audio y persistencia antes de anunciar cada sistema como compatible.</p>
+              <h3>Nintendo DS (doble pantalla y control táctil)</h3>
+              <p>Evaluación e integración de núcleo Nintendo DS con layouts flexibles (vertical, lado a lado e híbrido), entrada táctil por ratón o mando, micrófono y pruebas con cartuchos redistribuibles.</p>
             </div>
           </li>
           <li>
-            <span class="version-number">0.5–0.9</span>
+            <span class="version-number">0.6</span>
             <div>
-              <h3>Preparación de la versión estable</h3>
-              <p>Corregir regresiones, probar migraciones de biblioteca y copias de seguridad, completar la documentación y validar instalación y actualización en los sistemas que se ofrecerán.</p>
+              <h3>Nintendo GameCube y Wii</h3>
+              <p>Soporte para GameCube y Wii con gatillos analógicos reales en mandos modernos, perfiles listos para Wiimote/Classic Controller, 4 jugadores simultáneos y escalado interno HD.</p>
+            </div>
+          </li>
+          <li>
+            <span class="version-number">0.7</span>
+            <div>
+              <h3>Nintendo 3DS</h3>
+              <p>Evaluación e integración de la última consola portátil anterior a Nintendo Switch: doble pantalla panorámica + táctil, escalado HD, caché de shaders y persistencia segura.</p>
+            </div>
+          </li>
+          <li>
+            <span class="version-number">0.8</span>
+            <div>
+              <h3>Nintendo Wii U y multiplataforma (Linux · macOS)</h3>
+              <p>Evaluación de soporte para Wii U (última consola de sobremesa previa a Switch) y compilaciones oficiales verificadas para Linux y macOS con paridad de biblioteca y mandos.</p>
             </div>
           </li>
           <li id="version-1">
             <span class="version-number">1.0.0</span>
             <div>
               <h3>Lanzamiento estable</h3>
-              <p>Publicar paquetes descargables con comprobaciones de integridad, una matriz de compatibilidad respaldada por pruebas y un procedimiento verificado para actualizar sin perder partidas.</p>
+              <p>Paquetes firmados con comprobaciones de integridad y attestations, matriz de compatibilidad respaldada por pruebas en cada consola y migración verificada de biblioteca y partidas.</p>
             </div>
           </li>
         </ol>
-        <p>El soporte de Nintendo 3DS sigue en evaluación como hito futuro. Consulta el avance en los <a href="https://github.com/{{repository}}/milestones">hitos de GitHub</a>.</p>
+        <p>Cada consola avanza de <em>En evaluación</em> a compatible únicamente tras superar pruebas reproducibles con software redistribuible. Consulta el avance en los <a href="https://github.com/{{repository}}/milestones">hitos de GitHub</a>.</p>
       </section>
     </div>

@@ -658,11 +658,20 @@ impl Worker {
         } else {
             Input::default()
         };
-        let input = if self.focus || self.settings.background_controller {
-            self.controllers
-                .apply(keyboard, self.settings.swap_controller_ab)
+        let (input, controller_turbo, controller_notice) =
+            if self.focus || self.settings.background_controller {
+                self.controllers
+                    .apply(keyboard, self.settings.swap_controller_ab)
+            } else {
+                (keyboard, false, None)
+            };
+        if let Some(notice) = controller_notice {
+            self.shared.notice(notice);
+        }
+        let effective_speed = if controller_turbo && self.speed == 1 {
+            2
         } else {
-            keyboard
+            self.speed
         };
         let Some(session) = &mut self.session else {
             return;
@@ -681,10 +690,14 @@ impl Worker {
         self.audio_samples.clear();
         session.core.drain_audio(&mut self.audio_samples);
         if let Some(audio) = &mut self.audio {
-            audio.push(&self.audio_samples, session.core.sample_rate(), self.speed);
+            audio.push(
+                &self.audio_samples,
+                session.core.sample_rate(),
+                effective_speed,
+            );
         }
         let now = Instant::now();
-        let display_frame = self.speed == 1
+        let display_frame = effective_speed == 1
             || self
                 .last_video
                 .is_none_or(|frame| now.duration_since(frame) >= Duration::from_millis(16));
@@ -694,14 +707,15 @@ impl Worker {
             self.ctx.request_repaint();
         }
         let interval = Duration::from_secs_f64(
-            1.0 / (session.core.fps().clamp(1.0, 120.0) * f64::from(self.speed.max(1))),
+            1.0 / (session.core.fps().clamp(1.0, 120.0) * f64::from(effective_speed.max(1))),
         );
-        self.frame_due =
-            if self.speed == 0 || now.saturating_duration_since(self.frame_due) > interval * 3 {
-                now
-            } else {
-                self.frame_due + interval
-            };
+        self.frame_due = if effective_speed == 0
+            || now.saturating_duration_since(self.frame_due) > interval * 3
+        {
+            now
+        } else {
+            self.frame_due + interval
+        };
         self.frames_run += 1;
         let elapsed = self.fps_epoch.elapsed();
         if elapsed >= Duration::from_secs(1) {

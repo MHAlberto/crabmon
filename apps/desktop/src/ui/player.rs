@@ -344,7 +344,7 @@ fn arcade_button(ui: &mut Ui, label: &str, cabinet: &Cabinet) -> bool {
                 .color(Color32::from_rgb(28, 23, 31)),
         )
         .fill(cabinet.accent)
-        .stroke(Stroke::new(1.0, cabinet.trim))
+        .stroke(Stroke::new(1.0, cabinet.border))
         .corner_radius(18)
         .min_size(vec2(36.0, 36.0)),
     )
